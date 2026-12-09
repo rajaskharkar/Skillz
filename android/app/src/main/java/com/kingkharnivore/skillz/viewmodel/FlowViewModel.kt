@@ -39,6 +39,8 @@ import com.kingkharnivore.skillz.utils.shell.ShellRewardOrchestrator
 import com.kingkharnivore.skillz.utils.shell.ShellRewardResult
 import com.kingkharnivore.skillz.model.state.flow.ArcSummaryUiModel
 import com.kingkharnivore.skillz.model.state.flow.FlowRewardUiModel
+import com.kingkharnivore.skillz.model.state.flow.FlowQueue
+import com.kingkharnivore.skillz.model.state.flow.QueuedFlow
 import com.kingkharnivore.skillz.model.state.flow.FlowUiState
 import com.kingkharnivore.skillz.model.state.flow.ActivityTitleSuggestion
 import com.kingkharnivore.skillz.model.state.flow.shouldApplyLaunchToDraft
@@ -120,7 +122,7 @@ internal fun isPlannedRunAlreadyAdvanced(
     displayedStepIndex: Int?,
     plannedHandoff: ArcPrefs.PlannedFlowHandoff?
 ): Boolean = plannedHandoff == ArcPrefs.PlannedFlowHandoff.NEXT_PLANNED_STEP ||
-        plannedHandoff == ArcPrefs.PlannedFlowHandoff.REMINDER_DETOUR ||
+        plannedHandoff?.isDetour == true ||
         (displayedStepIndex != null && activeStepIndex > displayedStepIndex)
 
 internal fun shouldRestoreNextPlannedStep(
@@ -129,7 +131,7 @@ internal fun shouldRestoreNextPlannedStep(
     plannedHandoff: ArcPrefs.PlannedFlowHandoff?,
     reminderAccepted: Boolean
 ): Boolean = activeStepIndex != null && !reminderAccepted &&
-        plannedHandoff != ArcPrefs.PlannedFlowHandoff.REMINDER_DETOUR &&
+        plannedHandoff?.isDetour != true &&
         (plannedHandoff == ArcPrefs.PlannedFlowHandoff.NEXT_PLANNED_STEP ||
             (launchStepIndex != null && activeStepIndex > launchStepIndex))
 
@@ -401,6 +403,12 @@ class FlowViewModel @Inject constructor(
         _lastReward.value = null
         _awaitingNextFlowAfterContinue.value = false
         _exitAfterReward.value = false
+        if (_queue.value != FlowQueue()) {
+            // The reminder can replace an idle draft before its first Arc exists.
+            val previous = _queue.value.afterEdit(previousInstance, _uiState.value)
+            _queue.value = previous.copy(nextId = null)
+            persistQueue()
+        }
         reminderRequest.clear()
         _reminderPrompt.value = null
     }
@@ -526,11 +534,15 @@ class FlowViewModel @Inject constructor(
         }
 
         _completionState.value = FlowCompletionState.Idle
+        if (_queue.value.nextId != null && prepareQueuedFlow()) {
+            syncArcUi()
+            return
+        }
         val handoff = arcPrefs.loadPlannedFlowHandoff()
         if (handoff == ArcPrefs.PlannedFlowHandoff.BLANK_ARC_CONTINUATION) activeArcRunRepository.clear()
         val run = activeArcRunRepository.getActiveArcRunOnce()
         if (nextDraft != null) {
-            restoreOngoingDraft(nextDraft, run.takeUnless { handoff == ArcPrefs.PlannedFlowHandoff.REMINDER_DETOUR })
+            restoreOngoingDraft(nextDraft, run.takeUnless { handoff?.isDetour == true })
         } else if (run != null && handoff == ArcPrefs.PlannedFlowHandoff.NEXT_PLANNED_STEP) {
             advancePlannedArcAfterCompletedSession(continuationOrigin = null)
         } else {
@@ -542,7 +554,7 @@ class FlowViewModel @Inject constructor(
             )
             saveOngoingNow()
         }
-        if (handoff != ArcPrefs.PlannedFlowHandoff.REMINDER_DETOUR) arcPrefs.clearPlannedFlowHandoff()
+        if (handoff?.isDetour != true) arcPrefs.clearPlannedFlowHandoff()
         syncArcUi()
     }
 
@@ -578,14 +590,80 @@ class FlowViewModel @Inject constructor(
         tagRepository.getAllTags()
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    val suggestedActivities: StateFlow<List<ActivityTitleSuggestion>> = combine(
-        flowPlanRepository.getActiveFlowPlans(),
-        tagRepository.getAllTags(),
-        uiState,
-        ideaGroveRepository.observeIdeaGroveItems()
-    ) { plans, tags, state, ideas ->
-        activityTitleSuggestions(plans, tags, state, ideas)
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    private fun titleSuggestions(draft: StateFlow<FlowUiState>) = combine(
+        flowPlanRepository.getActiveFlowPlans(), tagRepository.getAllTags(), draft,
+        ideaGroveRepository.observeIdeaGroveItems(), ::activityTitleSuggestions
+    ).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val suggestedActivities = titleSuggestions(uiState)
+    private val _queueDraft = MutableStateFlow(FlowUiState())
+    internal val queueDraft = _queueDraft.asStateFlow()
+    internal val queueSuggestions = titleSuggestions(queueDraft)
+
+    private val _queue = MutableStateFlow(FlowQueue())
+    internal val queue = _queue.asStateFlow()
+    private val queueWrites = Mutex()
+
+    private fun queueOwner() = arcState?.let { "arc/${it.arcId}" } ?: currentFlowInstanceId
+
+    private suspend fun persistQueue(owner: String = queueOwner(), state: FlowQueue = _queue.value) {
+        queueWrites.withLock { arcPrefs.flowQueue.save(owner, state) }
+    }
+
+    private fun updateQueue(state: FlowQueue) {
+        if (state == _queue.value) return
+        _queue.value = state
+        val owner = queueOwner()
+        viewModelScope.launch {
+            try {
+                persistQueue(owner, state)
+            } catch (e: java.io.IOException) {
+                _error.value = e.message ?: "Unable to save the Flow queue"
+            }
+        }
+    }
+
+    internal fun resetQueueDraft() { _queueDraft.value = FlowUiState() }
+    internal fun editQueueTitle(title: String) { _queueDraft.update { it.withEditedTitle(title) } }
+    internal fun editQueueJourney(name: String) { _queueDraft.update { it.withEditedTagName(name) } }
+    internal fun selectQueueActivity(activity: ActivityTitleSuggestion) {
+        _queueDraft.update { it.withActivityTitle(activity) }
+    }
+    internal fun setQueueMode(mode: FlowMode) {
+        _queueDraft.update { it.copy(mode = mode) }
+    }
+
+    internal fun addToQueue(atTop: Boolean = false) {
+        val draft = queueDraft.value
+        if (draft.title.isBlank() || draft.tagName.isBlank() || _isSaving.value) return
+        val item = QueuedFlow(title = draft.title.trim(), journey = draft.tagName.trim(), mode = draft.mode,
+            activityId = draft.originPlanId ?: draft.originPulseId,
+            activityKind = draft.originPlanKind ?: HorizonKind.IDEA.takeIf { draft.originPulseId != null })
+        updateQueue(_queue.value.add(item, atTop))
+        // An otherwise untouched first Flow now owns a plan worth restoring.
+        if (arcState == null) saveOngoing()
+        resetQueueDraft()
+    }
+
+    internal fun removeQueued(id: String) {
+        if (!_isSaving.value) updateQueue(_queue.value.copy(items = _queue.value.items.filterNot { it.id == id }))
+    }
+    internal fun moveQueued(id: String, index: Int) {
+        if (!_isSaving.value) updateQueue(_queue.value.move(id, index))
+    }
+
+    internal fun importQueued(id: String): Boolean {
+        val item = _queue.value.items.firstOrNull { it.id == id } ?: return false
+        if (_isSaving.value || !item.canImportInto(_uiState.value)) return false
+        applyCurrentEdit(item.applyTo(_uiState.value))
+        saveOngoing()
+        return true
+    }
+
+    private fun applyCurrentEdit(edited: FlowUiState) {
+        updateQueue(_queue.value.afterEdit(currentFlowInstanceId, edited))
+        _uiState.value = edited
+    }
 
     val suggestedTags = combine(
         tagRepository.getAllTags(),
@@ -822,7 +900,15 @@ class FlowViewModel @Inject constructor(
                 arcPrefs.save(arcState!!)
             }
 
+            _queue.value = arcPrefs.flowQueue.load(arcState?.let { "arc/${it.arcId}" },
+                ongoing?.flowInstanceId ?: "between-flows")
             if (repeatedFlowPrompt.restoreIfNeeded(::restoreRepeatedFlowCompletion)) return@launch
+
+            if (_queue.value.nextId != null && !reminderRequest.accepted.value &&
+                plannedHandoff != ArcPrefs.PlannedFlowHandoff.COMPLETED_ARC_EXIT && prepareQueuedFlow()) {
+                syncArcUi()
+                return@launch
+            }
 
             // Restore the stopwatch before starting Arc countdown/expiry checks.
 
@@ -916,7 +1002,7 @@ class FlowViewModel @Inject constructor(
                     saveOngoingNow()
                 } else {
                     val restoredPlannedRun = activePlannedRun.takeIf {
-                        plannedHandoff != ArcPrefs.PlannedFlowHandoff.REMINDER_DETOUR &&
+                        plannedHandoff?.isDetour != true &&
                             (isPlannedArcLaunch() || entity.arcId != null)
                     }
                     restoreOngoingDraft(entity, restoredPlannedRun)
@@ -1020,14 +1106,14 @@ class FlowViewModel @Inject constructor(
     }
 
     fun onTitleChange(newTitle: String) {
-        _uiState.update { it.withEditedTitle(newTitle) }
+        applyCurrentEdit(_uiState.value.withEditedTitle(newTitle))
         saveOngoing()
     }
 
     fun onActivityTitleSelected(activity: ActivityTitleSuggestion) {
         if (_isSaving.value) return
         val current = suggestedActivities.value.firstOrNull { it.key == activity.key } ?: return
-        _uiState.update { it.withActivityTitle(current) }
+        applyCurrentEdit(_uiState.value.withActivityTitle(current))
         viewModelScope.launch {
             if (_uiState.value.isSoftMode) enterSoftModePreservingArc(persistSnapshotIfAlreadyApplied = true)
             else saveOngoingNow()
@@ -1035,7 +1121,7 @@ class FlowViewModel @Inject constructor(
     }
 
     fun onTagNameChange(newTagName: String) {
-        _uiState.update { it.withEditedTagName(newTagName) }
+        applyCurrentEdit(_uiState.value.withEditedTagName(newTagName))
         saveOngoing()
     }
 
@@ -1047,6 +1133,7 @@ class FlowViewModel @Inject constructor(
         val isAbandonedPulseOriginDraft = state.originPulseId != null && isIdle
         val hasNoArc = arcState == null
 
+        if (_queue.value.items.isNotEmpty() || _queue.value.launchedFlowId == currentFlowInstanceId) return
         if (isIdle && (hasNoArc || isAbandonedPulseOriginDraft)) {
             viewModelScope.launch {
                 clearOngoing()
@@ -1133,6 +1220,7 @@ class FlowViewModel @Inject constructor(
                 arcCountdownJob = null
                 val start = arcFlowStartCoordinator.start(_uiState.value.isSoftMode) { resolvedArc ->
                     val resumedRecentlyEndedArc = arcState == null && resolvedArc != null
+                    if (arcState != null && arcState?.arcId != resolvedArc?.arcId) updateQueue(FlowQueue())
                     arcState = resolvedArc
                     if (resumedRecentlyEndedArc) {
                         _uiState.update {
@@ -1190,6 +1278,7 @@ class FlowViewModel @Inject constructor(
     private fun concludeArc(reason: String) {
         val s = arcState ?: return
         val arcId = s.arcId
+        updateQueue(FlowQueue())
         arcState = null
         syncArcUi()
 
@@ -1459,6 +1548,51 @@ class FlowViewModel @Inject constructor(
 
     fun isSurgeLocked(): Boolean = _uiState.value.stopwatch.elapsedMs > 0L
 
+    private suspend fun clearQueueAfterCompletion() {
+        if (_queue.value != FlowQueue()) {
+            persistQueue(state = FlowQueue())
+            _queue.value = FlowQueue()
+        }
+    }
+
+    /** Mark the destination after saving the source, leaving the item in place through rewards. */
+    private suspend fun stageQueueContinuation(selectedId: String?) {
+        val state = _queue.value
+        val next = when {
+            reminderRequest.accepted.value -> null
+            selectedId == null -> state.items.firstOrNull()
+            else -> state.items.firstOrNull { it.id == selectedId }
+        }
+        if (state == FlowQueue()) return
+        _queue.value = state.copy(launched = null, launchedFlowId = null, nextId = next?.id)
+        persistQueue(arcState?.let { "arc/${it.arcId}" } ?: "between-flows")
+    }
+
+    private suspend fun prepareQueuedFlow(): Boolean {
+        val state = _queue.value
+        val queued = state.items.firstOrNull { it.id == state.nextId } ?: return false
+        val next = sessionRepository.resolveQueuedActivity(queued)
+        if (activeArcRunRepository.getActiveArcRunOnce() != null) {
+            arcPrefs.savePlannedFlowHandoff(ArcPrefs.PlannedFlowHandoff.QUEUE_DETOUR)
+        } else arcPrefs.clearPlannedFlowHandoff()
+        ongoingCreatedAtMs = System.currentTimeMillis()
+        currentFlowInstanceId = UUID.randomUUID().toString()
+        baseStartTimeMs = null
+        accumulatedBeforeStartMs = 0L
+        activeIntervals.clear()
+        activeIntervalStartMs = null
+        stopTicker()
+        _uiState.value = next.applyTo(FlowUiState(
+            showScoreUi = _uiState.value.showScoreUi, calmMode = _uiState.value.calmMode
+        ))
+        syncArcUi()
+        saveOngoingNow()
+        val consumed = state.consume(next, currentFlowInstanceId)
+        persistQueue(state = consumed)
+        _queue.value = consumed
+        return true
+    }
+
     fun beginNextFlowAfterContinue() {
         if (_pendingArcIdeaContinuation.value != null) return
         beginNextFlowAfterContinueInternal(continuationOrigin = null)
@@ -1509,6 +1643,12 @@ class FlowViewModel @Inject constructor(
                 // Leaving this as Completed caused the new Chronicle holder to close as
                 // soon as Compose observed its new owner key.
                 _completionState.value = FlowCompletionState.Idle
+                if (prepareQueuedFlow()) {
+                    _lastReward.value = null
+                    _awaitingNextFlowAfterContinue.value = false
+                    onPrepared()
+                    return@launch
+                }
                 if (!hasPreparedShellContinuation) {
                     val advanceResult = advancePlannedArcAfterCompletedSession(continuationOrigin)
                     if (advanceResult != PlannedArcAdvanceResult.Advanced) {
@@ -1572,7 +1712,7 @@ class FlowViewModel @Inject constructor(
     }
 
     private suspend fun queueArcIdeaContinuationPromptIfNeeded(sessionId: Long, state: FlowUiState) {
-        if (reminderRequest.accepted.value) {
+        if (reminderRequest.accepted.value || _queue.value.nextId != null) {
             _pendingArcIdeaContinuation.value = null
             return
         }
@@ -1585,7 +1725,8 @@ class FlowViewModel @Inject constructor(
         }
     }
 
-    fun onEndFlowClicked(action: FlowEndAction) {
+    fun onEndFlowClicked(action: FlowEndAction, queuedId: String? = null) {
+        if (queuedId != null && _queue.value.items.none { it.id == queuedId }) return
         if (_isSaving.value || _completionState.value is FlowCompletionState.Completed ||
             pendingRepeatedFlow.value != null || pendingPlanCompletion.value != null) return
         // Reserve completion before the first suspend (including Arc expiry reads).
@@ -1593,7 +1734,7 @@ class FlowViewModel @Inject constructor(
         _completionState.value = FlowCompletionState.Preparing
         viewModelScope.launch {
             try {
-                saveWithArcBehavior(endMode = action)
+                saveWithArcBehavior(endMode = action, queuedId = queuedId)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -1702,7 +1843,7 @@ class FlowViewModel @Inject constructor(
         flowHealthRepository.upsertCompletion(snapshot, breakdown)
     }
 
-    private suspend fun saveWithArcBehavior(endMode: FlowEndAction) {
+    private suspend fun saveWithArcBehavior(endMode: FlowEndAction, queuedId: String?) {
         expirePausedArcIfNeeded(System.currentTimeMillis())
         val completingFlowInstanceId = currentFlowInstanceId
         var committedSessionId: Long? = null
@@ -1767,6 +1908,7 @@ class FlowViewModel @Inject constructor(
 
             var localArc = arcState
             if (localArc != null && isArcExpired(sessionStart, localArc)) {
+                updateQueue(FlowQueue())
                 clearArcPersisted()
                 localArc = null
                 arcState = null
@@ -1872,6 +2014,7 @@ class FlowViewModel @Inject constructor(
                 ).withShellReward(shellReward)
 
                 _awaitingNextFlowAfterContinue.value = true
+                stageQueueContinuation(queuedId)
                 queueArcIdeaContinuationPromptIfNeeded(firstSessionId, state)
 
                 baseStartTimeMs = null
@@ -2089,6 +2232,7 @@ class FlowViewModel @Inject constructor(
 
             when (resolvedEndMode) {
                 FlowEndAction.COMPLETE_ARC -> {
+                    clearQueueAfterCompletion()
                     if (activeArcRunRepository.getActiveArcRunOnce() != null) {
                         arcPrefs.savePlannedFlowHandoff(
                             ArcPrefs.PlannedFlowHandoff.COMPLETED_ARC_EXIT
@@ -2170,8 +2314,11 @@ class FlowViewModel @Inject constructor(
                     }
 
                     _lastReward.value = baseReward
-                    _exitAfterReward.value = !reminderRequest.accepted.value
-                    _awaitingNextFlowAfterContinue.value = reminderRequest.accepted.value
+                    if (endMode == FlowEndAction.CONTINUE_ARC) stageQueueContinuation(queuedId)
+                    else clearQueueAfterCompletion()
+                    val hasNext = reminderRequest.accepted.value || _queue.value.nextId != null
+                    _exitAfterReward.value = !hasNext
+                    _awaitingNextFlowAfterContinue.value = hasNext
 
                     if (!state.isSoftMode && arcState != null) {
                         saveRecentlyEndedArcSnapshot(
@@ -2223,6 +2370,7 @@ class FlowViewModel @Inject constructor(
                     _lastReward.value = baseReward
                     _awaitingNextFlowAfterContinue.value = true
                     _exitAfterReward.value = false
+                    stageQueueContinuation(queuedId)
                     queueArcIdeaContinuationPromptIfNeeded(insertedId, state)
 
                     baseStartTimeMs = null
@@ -2246,7 +2394,7 @@ class FlowViewModel @Inject constructor(
                 }
             }
             queueCompletionQuestions(insertedId,
-                continueArc = reminderRequest.accepted.value || resolvedEndMode == FlowEndAction.CONTINUE_ARC)
+                continueArc = _queue.value.nextId != null || reminderRequest.accepted.value || resolvedEndMode == FlowEndAction.CONTINUE_ARC)
             _completionState.value = FlowCompletionState.Completed(insertedId)
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
@@ -2375,7 +2523,7 @@ class FlowViewModel @Inject constructor(
     private suspend fun persistPlannedStepAdvanceAfterSave(): PlannedArcAdvanceResult {
         val activeRun = activeArcRunRepository.getActiveArcRunOnce()
             ?: return PlannedArcAdvanceResult.NotPlannedArc
-        if (arcPrefs.loadPlannedFlowHandoff() == ArcPrefs.PlannedFlowHandoff.REMINDER_DETOUR) {
+        if (arcPrefs.loadPlannedFlowHandoff()?.isDetour == true) {
             return PlannedArcAdvanceResult.Advanced
         }
         val nextIndex = activeRun.currentStepIndex + 1

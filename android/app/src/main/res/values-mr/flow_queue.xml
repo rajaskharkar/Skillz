@@ -1,0 +1,18 @@
+<resources>
+    <string name="flow_queue">रांग</string>
+    <string name="flow_queue_add">Flow जोडा</string>
+    <string name="flow_queue_empty">पुढे करायचे Flow क्रमाने लावा.</string>
+    <string name="flow_queue_begin_question">सध्याचा Flow संपवून हा घटक Flow मध्ये सुरू करायचा?</string>
+    <string name="flow_queue_begin">आता सुरू करा</string>
+    <string name="flow_queue_import_question">हा घटक सध्याच्या Flow मध्ये आयात करायचा?</string>
+    <string name="flow_queue_import">आयात करा</string>
+    <string name="flow_queue_mismatch_title">Flow चे प्रकार वेगळे आहेत</string>
+    <string name="flow_queue_mismatch">सध्याचा Flow सुरू झाला आहे. आयात करण्यासाठी त्याच प्रकारचा घटक निवडा.</string>
+    <string name="flow_queue_up">वर हलवा</string>
+    <string name="flow_queue_down">खाली हलवा</string>
+    <string name="flow_queue_begin_item">%1$s आता सुरू करा</string>
+    <string name="flow_queue_import_item">%1$s सध्याच्या Flow मध्ये आयात करा</string>
+    <string name="flow_queue_delete_item">%1$s रांगेतून काढा</string>
+    <string name="flow_queue_top">रांगेच्या सुरुवातीला</string>
+    <string name="flow_queue_bottom">रांगेच्या शेवटी</string>
+</resources>

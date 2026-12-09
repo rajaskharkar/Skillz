@@ -138,6 +138,7 @@ fun FlowScreen(
     val error by viewModel.error.collectAsState()
     val tags by viewModel.suggestedTags.collectAsState()
     val suggestedActivities by viewModel.suggestedActivities.collectAsStateWithLifecycle()
+    val flowQueue by viewModel.queue.collectAsStateWithLifecycle()
     val reward by viewModel.lastReward.collectAsState()
     val pendingPlanCompletion by viewModel.pendingPlanCompletion.collectAsState()
     val isAnsweringPlanCompletion by viewModel.isAnsweringPlanCompletion.collectAsState()
@@ -177,7 +178,8 @@ fun FlowScreen(
     var showSoftArcConfirmDialog by remember { mutableStateOf(false) }
     var pendingSoftActivity by remember { mutableStateOf<ActivityTitleSuggestion?>(null) }
     var showArcIdeaContinuationDialog by remember { mutableStateOf(false) }
-    var pendingChronicleEnd by remember { mutableStateOf<FlowEndAction?>(null) }
+    var chronicleQueueId by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingChronicleEnd by rememberSaveable { mutableStateOf<FlowEndAction?>(null) }
 
     var surgeMinutesInput by remember { mutableStateOf("") }
     var surgeMinutesInline by rememberSaveable { mutableStateOf("") }
@@ -204,13 +206,14 @@ fun FlowScreen(
     }
     val pagerState = rememberPagerState(pageCount = { 2 })
     val pagerScope = rememberCoroutineScope()
-    fun requestEnd(action: FlowEndAction) {
+    fun requestEnd(action: FlowEndAction, queueId: String? = null) {
+        chronicleQueueId = queueId
         val chronicle = chronicleHolder.state.value
         if (chronicle.blocksCompletion || chronicle.draft.isNotBlank()) {
             pendingChronicleEnd = action
             pagerScope.launch { pagerState.animateScrollToPage(1) }
         }
-        else viewModel.onEndFlowClicked(action)
+        else viewModel.onEndFlowClicked(action, queueId)
     }
 
     if (reminderPrompt != null && !isSaving && pendingPlanCompletion == null && pendingRepeatedFlow == null && reward == null) {
@@ -336,10 +339,14 @@ fun FlowScreen(
                     ChroniclePage(chronicleHolder)
                     return@HorizontalPager
                 }
+        val flowScroll = rememberScrollState()
+        LaunchedEffect(flowQueue.launchedFlowId, chronicleOwnerKey) {
+            if (flowQueue.launchedFlowId == chronicleOwnerKey) flowScroll.scrollTo(0)
+        }
         Column(
             modifier = Modifier
                 .padding(horizontal = 16.dp, vertical = 12.dp)
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(flowScroll)
                 .imePadding(),
             verticalArrangement = Arrangement.spacedBy(14.dp),
             horizontalAlignment = Alignment.CenterHorizontally
@@ -620,7 +627,7 @@ fun FlowScreen(
 
             val isArcLinked = uiState.isInArc
             if (flowCompletionControls(uiState.isSoftMode, isArcLinked) ==
-                FlowCompletionControls.StandaloneSoft
+                FlowCompletionControls.StandaloneSoft && flowQueue.items.isEmpty()
             ) {
                 Button(
                     enabled = uiState.title.isNotBlank() &&
@@ -654,6 +661,8 @@ fun FlowScreen(
                     val isArcActuallyCompletable = isArcLinked
                     val completeLabel = if (isArcActuallyCompletable) {
                         stringResource(R.string.flow_screen_complete_arc)
+                    } else if (uiState.isSoftMode) {
+                        stringResource(R.string.flow_screen_save_soft_flow)
                     } else {
                         stringResource(R.string.flow_screen_complete_flow)
                     }
@@ -678,6 +687,8 @@ fun FlowScreen(
                 }
             }
 
+            FlowQueueSection(viewModel, flowQueue.items, uiState, tags, enabled = !isSaving && reward == null,
+                onBegin = { requestEnd(FlowEndAction.CONTINUE_ARC, it) })
             Spacer(Modifier.height(10.dp))
         }
             }
@@ -692,7 +703,7 @@ fun FlowScreen(
             confirmButton = {
                 if (!chronicle.blocksCompletion && chronicle.draft.isNotBlank()) TextButton(onClick = {
                     chronicleHolder.add {
-                        chronicleHolder.quiesce { pendingChronicleEnd = null; viewModel.onEndFlowClicked(action) }
+                        chronicleHolder.quiesce { pendingChronicleEnd = null; viewModel.onEndFlowClicked(action, chronicleQueueId) }
                     }
                 }) { Text(stringResource(R.string.chronicle_add_moment)) }
             },
@@ -700,7 +711,7 @@ fun FlowScreen(
                 Row {
                     if (!chronicle.blocksCompletion && chronicle.draft.isNotBlank()) TextButton(onClick = {
                         chronicleHolder.discardDraft {
-                            chronicleHolder.quiesce { pendingChronicleEnd = null; viewModel.onEndFlowClicked(action) }
+                            chronicleHolder.quiesce { pendingChronicleEnd = null; viewModel.onEndFlowClicked(action, chronicleQueueId) }
                         }
                     }) { Text(stringResource(R.string.chronicle_discard)) }
                     TextButton(onClick = { pendingChronicleEnd = null; viewModel.cancelReminder() }) { Text(stringResource(R.string.common_cancel)) }
@@ -781,6 +792,9 @@ fun FlowScreen(
                         .heightIn(max = 0.75f * LocalConfiguration.current.screenHeightDp.dp)
                 ) {
                     when {
+                        flowQueue.nextId != null && error != null -> {
+                            Text(error.orEmpty(), color = MaterialTheme.colorScheme.error)
+                        }
                         showArcSummary && r.arcSummary != null -> {
                             ArcSummaryContent(
                                 arc = r.arcSummary!!,
@@ -808,7 +822,8 @@ fun FlowScreen(
                             showArcSummary = true
                         } else {
                             if (awaitingNextFlow) {
-                                showPointsDialog = false
+                                // Keep the queued handoff retryable until its new draft is durable.
+                                showPointsDialog = flowQueue.nextId != null
                                 if (pendingArcIdeaContinuation != null) {
                                     showArcIdeaContinuationDialog = true
                                 } else {

@@ -1,0 +1,18 @@
+<resources>
+    <string name="flow_queue">कतार</string>
+    <string name="flow_queue_add">Flow जोड़ें</string>
+    <string name="flow_queue_empty">अपने अगले Flow क्रम में रखें।</string>
+    <string name="flow_queue_begin_question">मौजूदा Flow खत्म करके इस आइटम को Flow में शुरू करें?</string>
+    <string name="flow_queue_begin">अभी शुरू करें</string>
+    <string name="flow_queue_import_question">इस आइटम को मौजूदा Flow में इंपोर्ट करें?</string>
+    <string name="flow_queue_import">इंपोर्ट करें</string>
+    <string name="flow_queue_mismatch_title">Flow का प्रकार अलग है</string>
+    <string name="flow_queue_mismatch">मौजूदा Flow शुरू हो चुका है। इंपोर्ट करने के लिए उसी प्रकार का आइटम चुनें।</string>
+    <string name="flow_queue_up">ऊपर ले जाएँ</string>
+    <string name="flow_queue_down">नीचे ले जाएँ</string>
+    <string name="flow_queue_begin_item">%1$s अभी शुरू करें</string>
+    <string name="flow_queue_import_item">%1$s को मौजूदा Flow में इंपोर्ट करें</string>
+    <string name="flow_queue_delete_item">%1$s को कतार से हटाएँ</string>
+    <string name="flow_queue_top">कतार में सबसे ऊपर</string>
+    <string name="flow_queue_bottom">कतार में सबसे नीचे</string>
+</resources>

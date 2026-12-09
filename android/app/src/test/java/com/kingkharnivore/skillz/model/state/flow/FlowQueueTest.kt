@@ -1,0 +1,70 @@
+package com.kingkharnivore.skillz.model.state.flow
+
+import com.kingkharnivore.skillz.data.model.entity.HorizonKind
+import com.kingkharnivore.skillz.model.FlowMode
+import org.junit.Assert.*
+import org.junit.Test
+
+class FlowQueueTest {
+    private val first = QueuedFlow(title = "Read", journey = "Study", mode = FlowMode.SOFT)
+    private val second = first.copy(id = "second") // Intentionally identical plans.
+    private val third = QueuedFlow(title = "Run", journey = "Fitness", mode = FlowMode.POWER,
+        activityId = 12, activityKind = HorizonKind.HABIT)
+    private val queue = FlowQueue(items = listOf(first, second, third))
+
+    @Test fun addingDefaultsToBottomAndTopBecomesTheNextItem() {
+        val bottom = FlowQueue().add(first).add(second)
+        assertEquals(listOf(first, second), bottom.items)
+        assertEquals(listOf(third, first, second), bottom.add(third, atTop = true).items)
+    }
+
+    @Test fun startingThirdAndEditingItsJourneyRestoresExactlyOneCopyToTheFront() {
+        val started = queue.consume(third, "current")
+        assertEquals(listOf(first, second), started.items)
+        val draft = third.applyTo(FlowUiState())
+        assertEquals(started, started.afterEdit("current", draft))
+        assertEquals(started, started.afterEdit("other", draft.withEditedTitle("Walk")))
+        val edited = draft.withEditedTagName("Outdoors")
+        val restored = started.afterEdit("current", edited).afterEdit("current", edited.withEditedTitle("Walk"))
+        assertEquals(listOf(third, first, second), restored.items)
+        assertNull(edited.originPlanId)
+        assertEquals(12L, restored.items.first().activityId)
+        assertEquals("Outdoors", edited.tagName)
+    }
+
+    @Test fun reorderAndLaunchUseIdentityEvenWhenTitlesAndJourneysMatch() {
+        val reordered = queue.move(second.id, 0)
+        assertEquals(listOf(second, first, third), reordered.items)
+        val started = reordered.consume(second, "next")
+        assertEquals(listOf(first, third), started.items)
+        assertEquals(listOf(second, first, third),
+            started.afterEdit("next", second.applyTo(FlowUiState()).withEditedTitle("Rest")).items)
+    }
+
+    @Test fun importReplacesAssociationsAndPreservesTimerAndSessionState() {
+        val timer = StopwatchState(isRunning = true, elapsedMs = 12_000)
+        val current = FlowUiState(mode = FlowMode.POWER, stopwatch = timer, isInFlowMode = true,
+            originPulseId = 28, originPulseTitle = "Old idea", movementBonusEligibleAtStart = true)
+        assertTrue(third.canImportInto(current))
+        val imported = third.applyTo(current)
+        assertEquals(timer, imported.stopwatch)
+        assertTrue(imported.isInFlowMode)
+        assertTrue(imported.movementBonusEligibleAtStart)
+        assertNull(imported.originPulseId)
+        assertEquals(12L, imported.originPlanId)
+        val idea = third.copy(activityKind = HorizonKind.IDEA).applyTo(imported)
+        assertNull(idea.originPlanId)
+        assertEquals(12L, idea.originPulseId)
+        assertEquals(listOf(first, second, third), queue.items)
+    }
+
+    @Test fun incompatibleModeRequiresAnUnstartedTimer() {
+        val idle = FlowUiState(mode = FlowMode.FLOW, isSurgeOn = true, surgePlannedMs = 60_000)
+        assertTrue(first.canImportInto(idle))
+        assertFalse(first.canImportInto(idle.copy(stopwatch = StopwatchState(isRunning = true))))
+        assertFalse(first.canImportInto(idle.copy(stopwatch = StopwatchState(elapsedMs = 1))))
+        val soft = first.applyTo(idle)
+        assertFalse(soft.isSurgeOn)
+        assertNull(soft.surgePlannedMs)
+    }
+}

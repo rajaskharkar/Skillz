@@ -13,7 +13,11 @@ import kotlinx.coroutines.flow.first
 
 class ArcPrefs(private val ds: DataStore<Preferences>) : ArcContinuationStore {
 
-    enum class PlannedFlowHandoff { NEXT_PLANNED_STEP, BLANK_ARC_CONTINUATION, COMPLETED_ARC_EXIT, REMINDER_DETOUR }
+    internal val flowQueue = ArcFlowQueuePrefs(ds)
+
+    enum class PlannedFlowHandoff { NEXT_PLANNED_STEP, BLANK_ARC_CONTINUATION, COMPLETED_ARC_EXIT, REMINDER_DETOUR, QUEUE_DETOUR;
+        val isDetour get() = this == REMINDER_DETOUR || this == QUEUE_DETOUR
+    }
 
     private val K_ARC_ID = longPreferencesKey("arc_id")
     private val K_PENDING = booleanPreferencesKey("arc_pending")
