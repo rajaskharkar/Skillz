@@ -118,29 +118,39 @@ fun GrandTitleField(
         )
 
         if (titleFocused && activitySuggestions.isNotEmpty()) {
-            Column(Modifier.fillMaxWidth().heightIn(max = 240.dp).verticalScroll(rememberScrollState())) {
-                activitySuggestions.forEach { activity ->
-                    ListItem(
-                        headlineContent = { Text(activity.title) },
-                        supportingContent = {
-                            Text(listOfNotNull(
-                                stringResource(when (activity.kind) {
-                                    HorizonKind.IDEA -> R.string.horizon_idea
-                                    HorizonKind.PLAN -> R.string.horizon_plan
-                                    else -> R.string.horizon_habit
-                                }),
-                                if (activity.kind == HorizonKind.IDEA) stringResource(R.string.idea_grove_title)
-                                else stringResource(flowModeLabel(activity.mode)),
-                                activity.tagName
-                            ).joinToString(" · "))
-                        },
-                        modifier = Modifier.clickable {
-                            onActivitySelected(activity)
-                            focusManager.clearFocus()
-                        }
-                    )
-                }
+            ActivitySuggestionList(activitySuggestions) {
+                onActivitySelected(it)
+                focusManager.clearFocus()
             }
+        }
+    }
+}
+
+@Composable
+internal fun ActivitySuggestionList(
+    activitySuggestions: List<ActivityTitleSuggestion>,
+    onActivitySelected: (ActivityTitleSuggestion) -> Unit
+) {
+    Column(Modifier.fillMaxWidth().heightIn(max = 240.dp).verticalScroll(rememberScrollState())) {
+        activitySuggestions.forEach { activity ->
+            ListItem(
+                headlineContent = { Text(activity.title) },
+                supportingContent = {
+                    Text(listOfNotNull(
+                        stringResource(when (activity.kind) {
+                            HorizonKind.IDEA -> R.string.horizon_idea
+                            HorizonKind.PLAN -> R.string.horizon_plan
+                            else -> R.string.horizon_habit
+                        }),
+                        if (activity.kind == HorizonKind.IDEA) stringResource(R.string.idea_grove_title)
+                        else stringResource(flowModeLabel(activity.mode)),
+                        activity.tagName
+                    ).joinToString(" · "))
+                },
+                modifier = Modifier.clickable {
+                    onActivitySelected(activity)
+                }
+            )
         }
     }
 }

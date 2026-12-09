@@ -1,0 +1,18 @@
+<resources>
+    <string name="flow_queue">Queue</string>
+    <string name="flow_queue_add">Add Flow</string>
+    <string name="flow_queue_empty">Line up the Flows you want to do next.</string>
+    <string name="flow_queue_begin_question">End current flow and begin this item in Flow?</string>
+    <string name="flow_queue_begin">Begin now</string>
+    <string name="flow_queue_import_question">Import this item into the current Flow?</string>
+    <string name="flow_queue_import">Import</string>
+    <string name="flow_queue_mismatch_title">Flow types differ</string>
+    <string name="flow_queue_mismatch">The current Flow has already started. Choose an item with the same Flow type to import it.</string>
+    <string name="flow_queue_up">Move up</string>
+    <string name="flow_queue_down">Move down</string>
+    <string name="flow_queue_begin_item">Begin %1$s now</string>
+    <string name="flow_queue_import_item">Import %1$s into current Flow</string>
+    <string name="flow_queue_delete_item">Remove %1$s from queue</string>
+    <string name="flow_queue_top">Top of queue</string>
+    <string name="flow_queue_bottom">Bottom of queue</string>
+</resources>

@@ -16,6 +16,7 @@ import com.kingkharnivore.skillz.data.model.entity.SessionCreationEntity
 import com.kingkharnivore.skillz.data.model.entity.PulseEntity
 import com.kingkharnivore.skillz.data.model.entity.PulseFlowLinkEntity
 import com.kingkharnivore.skillz.data.model.entity.PulseGroveStatusValues
+import com.kingkharnivore.skillz.model.state.flow.QueuedFlow
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import javax.inject.Inject
@@ -55,7 +56,9 @@ class FlowRepository @Inject constructor(
             sessionDao.findCreatedSession(flowInstanceId)?.let { return@withTransaction it }
             // Resolve using final values, including restored drafts with stale launch IDs.
             // Keep this read and all resulting writes in the same transaction.
-            val association = if (session.durationMs > 0) resolveActivity(session, originPulseId) else null
+            val association = if (session.durationMs > 0) {
+                resolveActivity(session.title, session.tagId, session.originPlanId, originPulseId)
+            } else null
             val id = sessionDao.insertSession(session.copy(originPlanId = association?.plan?.id))
             // Commit the Idea journey with the Flow and its creation receipt. Retrying is idempotent.
             association?.pulse?.let { pulse ->
@@ -91,12 +94,27 @@ class FlowRepository @Inject constructor(
 
     private data class ActivityAssociation(val plan: FlowPlanEntity? = null, val pulse: PulseEntity? = null)
 
+    /** Resolve against the current catalog when the queued item becomes the active draft. */
+    internal suspend fun resolveQueuedActivity(item: QueuedFlow): QueuedFlow = database.withTransaction {
+        val tag = tagDao.getTagByName(item.journey.trim())
+        val isIdea = item.activityKind == HorizonKind.IDEA
+        val match = tag?.let {
+            resolveActivity(item.title, it.id, item.activityId.takeUnless { isIdea }, item.activityId.takeIf { isIdea })
+        }
+        item.copy(
+            activityId = match?.plan?.id ?: match?.pulse?.id,
+            activityKind = match?.plan?.kind ?: match?.pulse?.let { HorizonKind.IDEA }
+        )
+    }
+
     /** A selected ID only breaks ties when its current title AND journey still match. */
-    private suspend fun resolveActivity(session: SessionEntity, selectedPulseId: Long?): ActivityAssociation? {
-        fun matches(title: String) = title.trim().equals(session.title.trim(), ignoreCase = true)
-        val plans = database.flowPlanDao().getCompletionCandidates(session.tagId).filter { matches(it.title) }
+    private suspend fun resolveActivity(
+        title: String, tagId: Long, selectedPlanId: Long?, selectedPulseId: Long?
+    ): ActivityAssociation? {
+        fun matches(candidate: String) = candidate.trim().equals(title.trim(), ignoreCase = true)
+        val plans = database.flowPlanDao().getCompletionCandidates(tagId).filter { matches(it.title) }
         val grove = database.ideaGroveDao()
-        val ideas = grove.getCompletionCandidates(session.tagId).filter { pulse ->
+        val ideas = grove.getCompletionCandidates(tagId).filter { pulse ->
             matches(pulse.title) && when (pulse.groveStatus) {
                 PulseGroveStatusValues.ALIVE -> true
                 PulseGroveStatusValues.COMPLETED -> grove.getLinkedFlowCount(pulse.id) == 0
@@ -107,7 +125,7 @@ class FlowRepository @Inject constructor(
         }
         val candidates = plans.map { ActivityAssociation(plan = it) } + ideas.map { ActivityAssociation(pulse = it) }
         val selected = candidates.filter {
-            (it.plan != null && it.plan.id == session.originPlanId) ||
+            (it.plan != null && it.plan.id == selectedPlanId) ||
                 (it.pulse != null && it.pulse.id == selectedPulseId)
         }
         // Never guess between duplicate titles/tags or attach one Flow to multiple activities.

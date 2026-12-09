@@ -1,0 +1,18 @@
+<resources>
+    <string name="flow_queue">Cola</string>
+    <string name="flow_queue_add">Añadir Flow</string>
+    <string name="flow_queue_empty">Ordena los Flows que quieres hacer a continuación.</string>
+    <string name="flow_queue_begin_question">¿Finalizar el Flow actual y comenzar este elemento en Flow?</string>
+    <string name="flow_queue_begin">Comenzar ahora</string>
+    <string name="flow_queue_import_question">¿Importar este elemento al Flow actual?</string>
+    <string name="flow_queue_import">Importar</string>
+    <string name="flow_queue_mismatch_title">Tipos de Flow distintos</string>
+    <string name="flow_queue_mismatch">El Flow actual ya ha comenzado. Elige un elemento del mismo tipo para importarlo.</string>
+    <string name="flow_queue_up">Mover hacia arriba</string>
+    <string name="flow_queue_down">Mover hacia abajo</string>
+    <string name="flow_queue_begin_item">Comenzar %1$s ahora</string>
+    <string name="flow_queue_import_item">Importar %1$s al Flow actual</string>
+    <string name="flow_queue_delete_item">Quitar %1$s de la cola</string>
+    <string name="flow_queue_top">Inicio de la cola</string>
+    <string name="flow_queue_bottom">Final de la cola</string>
+</resources>
