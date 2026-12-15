@@ -15,6 +15,27 @@ class HorizonMigrationTest {
     private fun snapshot(db: SupportSQLiteDatabase, table: String, columns: String = "*") = db.query("SELECT $columns FROM $table ORDER BY id").use { c ->
         buildList { while(c.moveToNext()) add((0 until c.columnCount).map { if(c.isNull(it)) null else c.getString(it) }) }
     }
+    @Test fun deckLibraryStartsEmptyAndPreservesExistingJourneys() {
+        for (startVersion in listOf(50, 51)) {
+            val name = "horizon-deck-migration-$startVersion"
+            val sessionBefore = helper.createDatabase(name, startVersion).use { db ->
+                db.execSQL("INSERT INTO tags(id, name, createdAt) VALUES(7, 'Learning', 1)")
+                db.execSQL("""
+                    INSERT INTO sessions(id, title, description, tagId, startTime, endTime, durationMs,
+                        surgePoints, scyraPoints, isSoftMode, arcBonusPoints, createdAt)
+                    VALUES (9, 'Read', '', 7, 1000, 61000, 60000, 0, 3, 0, 0, 61000)
+                """.trimIndent())
+                snapshot(db, "sessions")
+            }
+            helper.runMigrationsAndValidate(name, 52, true, *SkillzDatabaseMigrations.ALL_MIGRATIONS).use { db ->
+                assertEquals(sessionBefore, snapshot(db, "sessions"))
+                assertEquals(listOf(listOf("Learning")), snapshot(db, "tags", "name"))
+                assertTrue(snapshot(db, "decks").isEmpty())
+                assertTrue(snapshot(db, "deck_flows").isEmpty())
+            }
+        }
+    }
+
     @Test fun modeMigrationPreservesRegularSoftAndArchivedPlansAndArcSteps() {
         val name = "horizon-mode-migration"
         val columns = "id,title,tagId,isSoftMode,targetMinutes,launchWithSurge,pinned,archived,launchCount,lastLaunchedAt,createdAt,updatedAt,kind,completedAt"

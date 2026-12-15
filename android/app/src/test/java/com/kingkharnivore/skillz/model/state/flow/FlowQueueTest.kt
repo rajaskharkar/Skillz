@@ -18,6 +18,19 @@ class FlowQueueTest {
         assertEquals(listOf(third, first, second), bottom.add(third, atTop = true).items)
     }
 
+    @Test fun importingADeckTwiceKeepsOrderMetadataAndIndependentItemIdentities() {
+        val deck = listOf(third, first, second)
+        val active = queue.consume(second, "active")
+        val once = active.addDeck(deck, atTop = false)
+        val twice = once.addDeck(deck, atTop = true)
+        val expected = deck + active.items + deck
+        assertEquals(expected.map { it.copy(id = "") }, twice.items.map { it.copy(id = "") })
+        assertEquals(twice.items.size, twice.items.distinctBy { it.id }.size)
+        assertTrue(twice.items.take(deck.size).none { item -> deck.any { it.id == item.id } })
+        assertEquals(active.launched, twice.launched)
+        assertEquals(active.launchedFlowId, twice.launchedFlowId)
+    }
+
     @Test fun startingThirdAndEditingItsJourneyRestoresExactlyOneCopyToTheFront() {
         val started = queue.consume(third, "current")
         assertEquals(listOf(first, second), started.items)
@@ -41,28 +54,24 @@ class FlowQueueTest {
             started.afterEdit("next", second.applyTo(FlowUiState()).withEditedTitle("Rest")).items)
     }
 
-    @Test fun importReplacesAssociationsAndPreservesTimerAndSessionState() {
+    @Test fun applyingQueuedFlowReplacesAssociationsAndPreservesSessionState() {
         val timer = StopwatchState(isRunning = true, elapsedMs = 12_000)
         val current = FlowUiState(mode = FlowMode.POWER, stopwatch = timer, isInFlowMode = true,
             originPulseId = 28, originPulseTitle = "Old idea", movementBonusEligibleAtStart = true)
-        assertTrue(third.canImportInto(current))
-        val imported = third.applyTo(current)
-        assertEquals(timer, imported.stopwatch)
-        assertTrue(imported.isInFlowMode)
-        assertTrue(imported.movementBonusEligibleAtStart)
-        assertNull(imported.originPulseId)
-        assertEquals(12L, imported.originPlanId)
-        val idea = third.copy(activityKind = HorizonKind.IDEA).applyTo(imported)
+        val updated = third.applyTo(current)
+        assertEquals(timer, updated.stopwatch)
+        assertTrue(updated.isInFlowMode)
+        assertTrue(updated.movementBonusEligibleAtStart)
+        assertNull(updated.originPulseId)
+        assertEquals(12L, updated.originPlanId)
+        val idea = third.copy(activityKind = HorizonKind.IDEA).applyTo(updated)
         assertNull(idea.originPlanId)
         assertEquals(12L, idea.originPulseId)
         assertEquals(listOf(first, second, third), queue.items)
     }
 
-    @Test fun incompatibleModeRequiresAnUnstartedTimer() {
+    @Test fun applyingSoftFlowClearsSurge() {
         val idle = FlowUiState(mode = FlowMode.FLOW, isSurgeOn = true, surgePlannedMs = 60_000)
-        assertTrue(first.canImportInto(idle))
-        assertFalse(first.canImportInto(idle.copy(stopwatch = StopwatchState(isRunning = true))))
-        assertFalse(first.canImportInto(idle.copy(stopwatch = StopwatchState(elapsedMs = 1))))
         val soft = first.applyTo(idle)
         assertFalse(soft.isSurgeOn)
         assertNull(soft.surgePlannedMs)

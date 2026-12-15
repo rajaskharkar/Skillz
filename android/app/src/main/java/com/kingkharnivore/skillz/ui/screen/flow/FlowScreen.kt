@@ -87,6 +87,16 @@ import com.kingkharnivore.skillz.ui.screen.flow.reward.SoftSessionRewardContent
 import com.kingkharnivore.skillz.ui.health.MovementBonusActivePill
 import com.kingkharnivore.skillz.viewmodel.FlowEndAction
 import com.kingkharnivore.skillz.viewmodel.FlowCompletionState
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.ui.platform.LocalContext
+import com.kingkharnivore.skillz.ui.screen.decks.DeckImportDialog
+import com.kingkharnivore.skillz.ui.screen.decks.DeckSuggestionRow
+import com.kingkharnivore.skillz.viewmodel.DeckViewModel
+import com.kingkharnivore.skillz.model.state.flow.matchingDecks
 import com.kingkharnivore.skillz.viewmodel.FlowViewModel
 import com.kingkharnivore.skillz.ui.screen.chronicle.ChroniclePage
 import com.kingkharnivore.skillz.ui.screen.chronicle.ChroniclePagerSelector
@@ -138,8 +148,29 @@ fun FlowScreen(
     val error by viewModel.error.collectAsState()
     val tags by viewModel.suggestedTags.collectAsState()
     val suggestedActivities by viewModel.suggestedActivities.collectAsStateWithLifecycle()
+    val queueReady by viewModel.queueReady.collectAsStateWithLifecycle()
     val flowQueue by viewModel.queue.collectAsStateWithLifecycle()
     val reward by viewModel.lastReward.collectAsState()
+    val deckModel: DeckViewModel = hiltViewModel()
+    val decks by deckModel.decks.collectAsStateWithLifecycle()
+    var deckPicker by rememberSaveable { mutableStateOf(false) }
+    var initialDeckId by rememberSaveable { mutableStateOf<String?>(null) }
+    val deckMatches = remember(decks, uiState.title) {
+        if (uiState.title.isBlank()) emptyList() else decks.orEmpty().matchingDecks(uiState.title)
+    }
+    val queueMessages = remember { SnackbarHostState() }
+    val context = LocalContext.current
+    val queueMessageScope = rememberCoroutineScope()
+    if (deckPicker && queueReady && !isSaving && reward == null) {
+        DeckImportDialog(decks, initialDeckId, deckModel, onClose = { deckPicker = false }) { deck, atTop ->
+            if (!viewModel.addDeckToQueue(deck.flows, atTop)) return@DeckImportDialog false
+            deckPicker = false
+            val count = context.resources.getQuantityString(R.plurals.deck_flow_count, deck.flows.size, deck.flows.size)
+            val message = context.getString(if (atTop) R.string.deck_added_top else R.string.deck_added_bottom, count, deck.name)
+            queueMessageScope.launch { queueMessages.showSnackbar(message) }
+            true
+        }
+    }
     val pendingPlanCompletion by viewModel.pendingPlanCompletion.collectAsState()
     val isAnsweringPlanCompletion by viewModel.isAnsweringPlanCompletion.collectAsState()
     val planCompletionError by viewModel.planCompletionError.collectAsState()
@@ -305,6 +336,7 @@ fun FlowScreen(
     }
 
     Scaffold(
+        snackbarHost = { SnackbarHost(queueMessages) },
         topBar = {
             TopAppBar(
                 title = { Text(stringResource(R.string.flow_screen_title)) },
@@ -357,6 +389,21 @@ fun FlowScreen(
                     value = uiState.title,
                     onValueChange = viewModel::onTitleChange,
                     activitySuggestions = suggestedActivities,
+                    onTitleFocused = viewModel::beginTitleEdit,
+                    focusedSuggestions = { clearFocus ->
+                        if (deckMatches.isNotEmpty() && queueReady && !isSaving && reward == null) {
+                            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 200.dp)) {
+                                items(deckMatches, key = { it.id }) { deck ->
+                                    DeckSuggestionRow(deck) {
+                                        viewModel.selectDeckSuggestion()
+                                        clearFocus()
+                                        initialDeckId = deck.id
+                                        deckPicker = true
+                                    }
+                                }
+                            }
+                        }
+                    },
                     onActivitySelected = { activity ->
                         if (activity.mode == FlowMode.SOFT && uiState.requiresSoftArcConfirmation()) {
                             pendingSoftActivity = activity
@@ -687,7 +734,8 @@ fun FlowScreen(
                 }
             }
 
-            FlowQueueSection(viewModel, flowQueue.items, uiState, tags, enabled = !isSaving && reward == null,
+            FlowQueueSection(viewModel, flowQueue.items, uiState, tags, enabled = queueReady && !isSaving && reward == null,
+                onAddDeck = { initialDeckId = null; deckPicker = true },
                 onBegin = { requestEnd(FlowEndAction.CONTINUE_ARC, it) })
             Spacer(Modifier.height(10.dp))
         }

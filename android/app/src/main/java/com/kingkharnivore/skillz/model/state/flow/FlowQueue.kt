@@ -11,10 +11,7 @@ internal data class QueuedFlow(
     val mode: FlowMode,
     val activityId: Long? = null,
     val activityKind: String? = null
-) {
-    fun canImportInto(state: FlowUiState) =
-        mode == state.mode || (!state.stopwatch.isRunning && state.stopwatch.elapsedMs == 0L)
-
+) : java.io.Serializable {
     fun applyTo(state: FlowUiState): FlowUiState {
         val idea = activityKind == HorizonKind.IDEA && activityId != null
         return state.copy(
@@ -28,6 +25,12 @@ internal data class QueuedFlow(
     }
 }
 
+internal fun FlowUiState.toQueuedFlow(id: String = UUID.randomUUID().toString()) = QueuedFlow(
+    id = id, title = title.trim(), journey = tagName.trim(), mode = mode,
+    activityId = originPlanId ?: originPulseId,
+    activityKind = originPlanKind ?: HorizonKind.IDEA.takeIf { originPulseId != null }
+)
+
 internal data class FlowQueue(
     val items: List<QueuedFlow> = emptyList(),
     val launched: QueuedFlow? = null,
@@ -36,6 +39,11 @@ internal data class FlowQueue(
 ) {
     fun add(item: QueuedFlow, atTop: Boolean = false) =
         copy(items = if (atTop) listOf(item) + items else items + item)
+
+    fun addDeck(entries: List<QueuedFlow>, atTop: Boolean): FlowQueue {
+        val copies = entries.map { it.copy(id = UUID.randomUUID().toString()) }
+        return copy(items = if (atTop) copies + items else items + copies)
+    }
 
     fun move(id: String, index: Int): FlowQueue {
         val from = items.indexOfFirst { it.id == id }

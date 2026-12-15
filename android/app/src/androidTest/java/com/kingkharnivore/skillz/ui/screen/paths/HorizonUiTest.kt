@@ -14,6 +14,8 @@ import androidx.test.core.app.ApplicationProvider
 import com.kingkharnivore.skillz.data.model.SkillzDatabase
 import com.kingkharnivore.skillz.data.model.entity.*
 import com.kingkharnivore.skillz.data.repository.ChronicleRepository
+import com.kingkharnivore.skillz.model.state.flow.Deck
+import com.kingkharnivore.skillz.model.state.flow.QueuedFlow
 import com.kingkharnivore.skillz.model.FlowMode
 import com.kingkharnivore.skillz.model.state.paths.*
 import com.kingkharnivore.skillz.ui.screen.chronicle.*
@@ -128,6 +130,39 @@ class HorizonUiTest {
         compose.onNodeWithText("A spoken reflection").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("First prototype").performScrollTo().performClick()
         compose.onNodeWithText("Second Flow moment").assertDoesNotExist()
+    }
+
+    @Test fun deckCardExpandsInPlaceAndThePencilEditsTheDeck() {
+        val deck = Deck(name = "Work", flows = listOf(
+            QueuedFlow(title = "Check emails", journey = "work", mode = FlowMode.POWER),
+            QueuedFlow(title = "Do Wordle", journey = "break", mode = FlowMode.SOFT)))
+        var edited: Deck? = null
+        compose.setContent {
+            var section by remember { mutableStateOf(HorizonSection.PLANS) }
+            SkillzTheme {
+                HorizonContent(PathsUiState(isLoading = false, selectedSection = section), false, {}, {}, {}, {}, {}, { _, _ -> },
+                    { _, _ -> }, {}, {}, {}, {}, {}, onSection = { section = it }, decks = listOf(deck, Deck(name = "Gym")),
+                    onEditDeck = { edited = it }, onPlanAgain = {})
+            }
+        }
+        compose.onNodeWithContentDescription("Decks").performClick()
+        compose.onNodeWithText("2 decks").assertIsDisplayed()
+        compose.onNodeWithText("Search Decks").performTextInput("oR")
+        compose.onNodeWithText("Work").assertExists()
+        compose.onNodeWithText("Gym").assertDoesNotExist()
+        compose.onNodeWithText("Search Decks").performTextReplacement("zzz")
+        compose.onNodeWithText("No matching Decks").assertExists()
+        compose.onNodeWithContentDescription("Clear search").performClick()
+        compose.onNodeWithText("Gym").assertExists()
+        compose.onNodeWithText("2 flows").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Check emails").assertDoesNotExist()
+        compose.onNodeWithText("Work").performClick()
+        compose.onNodeWithText("Check emails").assertIsDisplayed()
+        compose.onNodeWithText("Do Wordle").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithContentDescription("Edit Work").performClick()
+        compose.runOnIdle { assertEquals(deck, edited) }
+        compose.onNodeWithText("Work").performClick()
+        compose.onNodeWithText("Do Wordle").assertDoesNotExist()
     }
 
     @Test fun horizonSeparatesPlansAndPlannedArcsAndRestoresArcActions() {

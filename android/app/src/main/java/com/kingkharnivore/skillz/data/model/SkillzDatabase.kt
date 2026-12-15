@@ -1,5 +1,8 @@
 package com.kingkharnivore.skillz.data.model
 
+import com.kingkharnivore.skillz.data.model.entity.DeckEntity
+import com.kingkharnivore.skillz.data.model.entity.DeckFlowEntity
+import com.kingkharnivore.skillz.data.model.dao.DeckDao
 import androidx.room.Database
 import androidx.room.RoomDatabase
 import com.kingkharnivore.skillz.data.model.dao.ActiveArcRunDao
@@ -66,6 +69,8 @@ import com.kingkharnivore.skillz.data.model.entity.shell.BadgeCountFloorEntity
         com.kingkharnivore.skillz.data.model.entity.shell.PebbleLedgerEntity::class,
         com.kingkharnivore.skillz.data.model.entity.shell.SessionShellRewardEntity::class,
         com.kingkharnivore.skillz.data.model.entity.ArcLandRewardEntity::class,
+        DeckEntity::class,
+        DeckFlowEntity::class,
         TagEntity::class,
         SessionEntity::class,
         SessionCreationEntity::class,
@@ -109,13 +114,14 @@ import com.kingkharnivore.skillz.data.model.entity.shell.BadgeCountFloorEntity
         ChronicleMomentEntity::class,
         ChronicleMediaItemEntity::class
     ],
-    version = 51,
+    version = 52,
     exportSchema = true
 )
 abstract class SkillzDatabase : RoomDatabase(), ShellDaoProvider {
     abstract fun greenDao(): com.kingkharnivore.skillz.data.model.dao.green.GreenDao
     abstract fun arcLandRewardDao(): com.kingkharnivore.skillz.data.model.dao.ArcLandRewardDao
     abstract fun powerRewardDao(): com.kingkharnivore.skillz.data.model.dao.shell.PowerRewardDao
+    abstract fun deckDao(): DeckDao
     abstract fun tagDao(): TagDao
     abstract fun sessionDao(): SessionDao
     abstract fun pulseDao(): PulseDao
