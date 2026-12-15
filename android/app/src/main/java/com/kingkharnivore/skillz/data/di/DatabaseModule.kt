@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.preferencesDataStore
+import com.kingkharnivore.skillz.data.model.dao.DeckDao
 import androidx.room.Room
 import com.kingkharnivore.skillz.data.model.SkillzDatabase
 import com.kingkharnivore.skillz.data.model.dao.ActiveArcRunDao
@@ -43,6 +44,9 @@ object DatabaseModule {
             .addMigrations(*SkillzDatabaseMigrations.ALL_MIGRATIONS)
             .build()
     }
+
+    @Provides
+    fun provideDeckDao(db: SkillzDatabase): DeckDao = db.deckDao()
 
     @Provides
     fun provideTagDao(db: SkillzDatabase): TagDao = db.tagDao()

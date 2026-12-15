@@ -6,8 +6,6 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 object SkillzDatabaseMigrations {
 
     /**
-     * Current database version is 41.
-     *
      * Versions 1 through 12 are legacy/unknown-ish schemas, so we migrate them
      * directly into the v15 schema using a safe rebuild strategy, then v16
      * normalizes room identifiers.
@@ -608,6 +606,31 @@ object SkillzDatabaseMigrations {
         }
     }
 
+    val MIGRATION_51_52 = object : Migration(51, 52) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("""
+                CREATE TABLE IF NOT EXISTS decks (
+                    id TEXT NOT NULL PRIMARY KEY,
+                    name TEXT NOT NULL
+                )
+            """.trimIndent())
+            db.execSQL("""
+                CREATE TABLE IF NOT EXISTS deck_flows (
+                    deckId TEXT NOT NULL,
+                    position INTEGER NOT NULL,
+                    id TEXT NOT NULL,
+                    title TEXT NOT NULL,
+                    journey TEXT NOT NULL,
+                    mode INTEGER NOT NULL,
+                    activityId INTEGER,
+                    activityKind TEXT,
+                    PRIMARY KEY (deckId, position),
+                    FOREIGN KEY (deckId) REFERENCES decks(id) ON UPDATE NO ACTION ON DELETE CASCADE
+                )
+            """.trimIndent())
+        }
+    }
+
     val ALL_MIGRATIONS: Array<Migration> =
         LEGACY_TO_15_MIGRATIONS +
                 MIGRATION_13_14 +
@@ -639,7 +662,8 @@ object SkillzDatabaseMigrations {
                 MIGRATION_39_40 +
                 MIGRATION_40_41 +
                 MIGRATION_41_42 +
-                MIGRATION_42_44 + MIGRATION_43_44 + MIGRATION_44_45 + MIGRATION_45_46 + MIGRATION_46_47 + MIGRATION_47_48 + MIGRATION_48_49 + MIGRATION_49_50 + MIGRATION_50_51
+                MIGRATION_42_44 + MIGRATION_43_44 + MIGRATION_44_45 + MIGRATION_45_46 + MIGRATION_46_47 + MIGRATION_47_48 + MIGRATION_48_49 + MIGRATION_49_50 + MIGRATION_50_51 +
+                MIGRATION_51_52
 
     private fun addNotificationViewedAtColumns(db: SupportSQLiteDatabase) {
         listOf(

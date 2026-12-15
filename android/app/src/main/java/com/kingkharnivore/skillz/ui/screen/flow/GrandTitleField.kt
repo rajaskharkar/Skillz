@@ -48,13 +48,15 @@ fun GrandTitleField(
     @StringRes placeholderRes: Int = R.string.flow_title_field_placeholder,
     @StringRes a11yRes: Int = R.string.flow_title_field_a11y,
     activitySuggestions: List<ActivityTitleSuggestion> = emptyList(),
+    onTitleFocused: () -> Unit = {},
+    focusedSuggestions: @Composable (clearFocus: () -> Unit) -> Unit = {},
     onActivitySelected: (ActivityTitleSuggestion) -> Unit = {}
 ) {
     var titleFocused by remember { mutableStateOf(false) }
     val focusManager = LocalFocusManager.current
     val labelText = stringResource(labelRes)
     val placeholderText = stringResource(placeholderRes)
-    val fieldA11y = stringResource(a11yRes)
+    val fieldA11y = stringResource(a11yRes, value.ifBlank { placeholderText })
 
     val colors = TextFieldDefaults.colors(
         focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.50f),
@@ -87,7 +89,10 @@ fun GrandTitleField(
             onValueChange = { onValueChange(it.take(60)) },
             modifier = Modifier
                 .fillMaxWidth()
-                .onFocusChanged { titleFocused = it.isFocused }
+                .onFocusChanged {
+                    if (it.isFocused && !titleFocused) onTitleFocused()
+                    titleFocused = it.isFocused
+                }
                 .semantics {
                     contentDescription = fieldA11y
                 },
@@ -117,6 +122,7 @@ fun GrandTitleField(
             colors = colors
         )
 
+        if (titleFocused) focusedSuggestions { focusManager.clearFocus() }
         if (titleFocused && activitySuggestions.isNotEmpty()) {
             ActivitySuggestionList(activitySuggestions) {
                 onActivitySelected(it)

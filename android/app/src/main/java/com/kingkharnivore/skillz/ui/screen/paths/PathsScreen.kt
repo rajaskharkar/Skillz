@@ -1,9 +1,16 @@
 package com.kingkharnivore.skillz.ui.screen.paths
 
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import com.kingkharnivore.skillz.ui.screen.decks.DeckEditor
+import com.kingkharnivore.skillz.ui.screen.decks.deckLibrary
+import com.kingkharnivore.skillz.model.state.flow.Deck
+import com.kingkharnivore.skillz.viewmodel.DeckViewModel
 import android.text.format.DateFormat
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -48,6 +55,19 @@ fun PathsScreen(viewModel: PathsViewModel, onOpenFlowPlan: (FlowPlanListItemUiMo
     onResumeFlow: () -> Unit, onPlanArc: () -> Unit, onOpenArc: (Long) -> Unit,
     onOpenSuggestedRoute: (String) -> Unit) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val deckModel: DeckViewModel = hiltViewModel()
+    val decks by deckModel.decks.collectAsStateWithLifecycle()
+    var editingDeck by rememberSaveable { mutableStateOf<Deck?>(null) }
+    val editorStates = rememberSaveableStateHolder()
+    var deckEditorSession by rememberSaveable { mutableStateOf("") }
+    fun openDeck(deck: Deck) {
+        deckEditorSession = UUID.randomUUID().toString()
+        editingDeck = deck
+    }
+    fun closeDeck() {
+        editorStates.removeState(deckEditorSession)
+        editingDeck = null
+    }
     val arcs by viewModel.arcPlans.collectAsStateWithLifecycle()
     var section by rememberSaveable { mutableStateOf(HorizonSection.PLANS) }
     var showEditor by rememberSaveable { mutableStateOf(false) }
@@ -77,7 +97,14 @@ fun PathsScreen(viewModel: PathsViewModel, onOpenFlowPlan: (FlowPlanListItemUiMo
                 onLaunch = ::launch, onPin = viewModel::pin, onArchive = viewModel::archive,
                 onDelete = viewModel::delete, onPlanArc = onPlanArc, onOpenArc = onOpenArc,
                 onDeleteArc = viewModel::deleteArcPlan, onOpenSuggestedRoute = onOpenSuggestedRoute,
-                onSection = { section = it },
+                onSection = { section = it }, decks = decks, onNewDeck = { openDeck(Deck()) },
+                onEditDeck = ::openDeck,
+                deckEditorSession = deckEditorSession,
+                deckEditor = editingDeck?.let { deck -> {
+                    editorStates.SaveableStateProvider(deckEditorSession) {
+                        DeckEditor(deck, deckModel, onClose = ::closeDeck, onSaved = { closeDeck() }, scope = scope)
+                    }
+                } },
                 onRemoveMemory = viewModel::removeMemory,
                 onPlanAgain = { viewModel.planAgain(it) {} })
         }
@@ -104,13 +131,21 @@ internal fun HorizonContent(state: PathsUiState, showDreams: Boolean, onToggleDr
     onArchive: (Long, Boolean) -> Unit, onDelete: (Long) -> Unit,
     onPlanArc: () -> Unit, onOpenArc: (Long) -> Unit, onDeleteArc: (Long) -> Unit,
     onOpenSuggestedRoute: (String) -> Unit, onSection: (HorizonSection) -> Unit,
+    decks: List<Deck>? = null, onNewDeck: () -> Unit = {}, onEditDeck: (Deck) -> Unit = {},
+    deckEditorSession: String = "", deckEditor: (@Composable () -> Unit)? = null,
     onRemoveMemory: (MemoryFlowUi) -> Unit = {},
     onPlanAgain: (MemoryGroupUi) -> Unit) {
     val kind = if (state.selectedPrimaryTab == PathsPrimaryTab.PLANS) HorizonKind.PLAN else HorizonKind.HABIT
     val timeline = remember(state.memories, state.ideaMemories) { memoryTimeline(state.memories, state.ideaMemories) }
     val activities = state.flowPlans.filter { it.kind == kind }
     val dreams = state.dreamFlowPlans.filter { it.kind == kind }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    var deckSearch by rememberSaveable { mutableStateOf("") }
+    val list = rememberLazyListState()
+    LaunchedEffect(deckEditorSession) {
+        if (deckEditorSession.isNotEmpty() && deckEditor != null) list.scrollToItem(0)
+    }
+    val insets = if (state.selectedSection == HorizonSection.DECKS) Modifier.imePadding() else Modifier
+    LazyColumn(Modifier.fillMaxSize().then(insets), state = list, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item { PathsHeader() }
         item {
             SegmentedSurface {
@@ -119,6 +154,8 @@ internal fun HorizonContent(state: PathsUiState, showDreams: Boolean, onToggleDr
                         state.selectedSection == HorizonSection.PLANS, { onSection(HorizonSection.PLANS) })
                     SegmentedChoice(Modifier.weight(1f), stringResource(R.string.horizon_planned_arcs),
                         state.selectedSection == HorizonSection.PLANNED_ARCS, { onSection(HorizonSection.PLANNED_ARCS) })
+                    SegmentedChoice(Modifier.weight(1f), stringResource(R.string.decks_title),
+                        state.selectedSection == HorizonSection.DECKS, { onSection(HorizonSection.DECKS) })
                 }
             }
         }
@@ -150,6 +187,8 @@ internal fun HorizonContent(state: PathsUiState, showDreams: Boolean, onToggleDr
         }
         state.errorMessage?.let { message -> item { Text(message, color = MaterialTheme.colorScheme.error) } }
         when {
+            state.selectedSection == HorizonSection.DECKS -> deckLibrary(decks, deckSearch, { deckSearch = it },
+                deckEditor, onNew = { deckSearch = ""; onNewDeck() }, onEdit = onEditDeck)
             state.isLoading -> item { CircularProgressIndicator() }
             state.selectedSection == HorizonSection.PLANNED_ARCS -> {
                 item {

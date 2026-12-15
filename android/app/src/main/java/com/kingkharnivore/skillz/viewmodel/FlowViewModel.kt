@@ -40,6 +40,7 @@ import com.kingkharnivore.skillz.utils.shell.ShellRewardResult
 import com.kingkharnivore.skillz.model.state.flow.ArcSummaryUiModel
 import com.kingkharnivore.skillz.model.state.flow.FlowRewardUiModel
 import com.kingkharnivore.skillz.model.state.flow.FlowQueue
+import com.kingkharnivore.skillz.model.state.flow.toQueuedFlow
 import com.kingkharnivore.skillz.model.state.flow.QueuedFlow
 import com.kingkharnivore.skillz.model.state.flow.FlowUiState
 import com.kingkharnivore.skillz.model.state.flow.ActivityTitleSuggestion
@@ -63,6 +64,8 @@ import com.kingkharnivore.skillz.utils.arc.ArcRules
 import com.kingkharnivore.skillz.utils.score.ScoreCalculator
 import com.kingkharnivore.skillz.utils.user.UserPrefs
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.CompletableDeferred
 import com.kingkharnivore.skillz.data.model.entity.FlowPlanEntity
 import com.kingkharnivore.skillz.data.model.entity.HorizonKind
@@ -211,6 +214,8 @@ class FlowViewModel @Inject constructor(
             ?.takeIf { it.isNotBlank() }
 
     private val initialized = CompletableDeferred<Unit>()
+    private val _queueReady = MutableStateFlow(false)
+    internal val queueReady = _queueReady.asStateFlow()
     private val reminderRequest = ReminderFlowRequest(savedStateHandle)
     val pendingReminderId = reminderRequest.activityId
     val reminderAccepted = reminderRequest.accepted
@@ -610,15 +615,19 @@ class FlowViewModel @Inject constructor(
         queueWrites.withLock { arcPrefs.flowQueue.save(owner, state) }
     }
 
-    private fun updateQueue(state: FlowQueue) {
-        if (state == _queue.value) return
+    private fun updateQueue(state: FlowQueue): Deferred<Boolean>? {
+        val previous = _queue.value
+        if (state == previous) return null
         _queue.value = state
         val owner = queueOwner()
-        viewModelScope.launch {
+        return viewModelScope.async {
             try {
                 persistQueue(owner, state)
+                true
             } catch (e: java.io.IOException) {
+                if (queueOwner() == owner && _queue.value == state) _queue.value = previous
                 _error.value = e.message ?: "Unable to save the Flow queue"
+                false
             }
         }
     }
@@ -636,13 +645,20 @@ class FlowViewModel @Inject constructor(
     internal fun addToQueue(atTop: Boolean = false) {
         val draft = queueDraft.value
         if (draft.title.isBlank() || draft.tagName.isBlank() || _isSaving.value) return
-        val item = QueuedFlow(title = draft.title.trim(), journey = draft.tagName.trim(), mode = draft.mode,
-            activityId = draft.originPlanId ?: draft.originPulseId,
-            activityKind = draft.originPlanKind ?: HorizonKind.IDEA.takeIf { draft.originPulseId != null })
+        val item = draft.toQueuedFlow()
         updateQueue(_queue.value.add(item, atTop))
         // An otherwise untouched first Flow now owns a plan worth restoring.
         if (arcState == null) saveOngoing()
         resetQueueDraft()
+    }
+
+    internal suspend fun addDeckToQueue(entries: List<QueuedFlow>, atTop: Boolean): Boolean {
+        if (!_queueReady.value || _isSaving.value || _lastReward.value != null || entries.isEmpty()) return false
+        val owner = queueOwner()
+        // The draft supplies the owner ID used to restore a standalone Queue after restart.
+        if (arcState == null) saveOngoingNow()
+        if (queueOwner() != owner || _isSaving.value || _lastReward.value != null) return false
+        return updateQueue(_queue.value.addDeck(entries, atTop))?.await() == true
     }
 
     internal fun removeQueued(id: String) {
@@ -650,14 +666,6 @@ class FlowViewModel @Inject constructor(
     }
     internal fun moveQueued(id: String, index: Int) {
         if (!_isSaving.value) updateQueue(_queue.value.move(id, index))
-    }
-
-    internal fun importQueued(id: String): Boolean {
-        val item = _queue.value.items.firstOrNull { it.id == id } ?: return false
-        if (_isSaving.value || !item.canImportInto(_uiState.value)) return false
-        applyCurrentEdit(item.applyTo(_uiState.value))
-        saveOngoing()
-        return true
     }
 
     private fun applyCurrentEdit(edited: FlowUiState) {
@@ -1044,7 +1052,10 @@ class FlowViewModel @Inject constructor(
             expirePausedArcIfNeeded(System.currentTimeMillis())
             syncArcUi()
         }.invokeOnCompletion { failure ->
-            if (failure == null) initialized.complete(Unit) else initialized.completeExceptionally(failure)
+            if (failure == null) {
+                _queueReady.value = true
+                initialized.complete(Unit)
+            } else initialized.completeExceptionally(failure)
         }
     }
 
@@ -1103,6 +1114,36 @@ class FlowViewModel @Inject constructor(
 
     fun clearLastReward() {
         _lastReward.value = null
+    }
+
+    private data class TitleEdit(val owner: String, val original: FlowUiState, val launched: QueuedFlow?)
+    private var titleEdit: TitleEdit? = null
+
+    internal fun beginTitleEdit() {
+        val queue = _queue.value
+        titleEdit = TitleEdit(currentFlowInstanceId, _uiState.value,
+            queue.launched.takeIf { queue.launchedFlowId == currentFlowInstanceId })
+    }
+
+    // A Deck suggestion uses the typed text as a search, while ordinary title edits still save live.
+    internal fun selectDeckSuggestion() {
+        val edit = titleEdit ?: return
+        titleEdit = null
+        if (edit.owner != currentFlowInstanceId) return
+        val state = _uiState.value
+        val original = edit.original
+        if (state.tagName != original.tagName || state.mode != original.mode) return
+        _uiState.value = state.copy(title = original.title, originPlanId = original.originPlanId,
+            originPlanKind = original.originPlanKind, originPulseId = original.originPulseId,
+            originPulseTitle = original.originPulseTitle, originPulseJourneyName = original.originPulseJourneyName)
+        // Typing over a launched item's title restores it to the Queue. Undo just that change.
+        val queue = _queue.value
+        val launched = edit.launched
+        if (launched != null && queue.launched == null && launched in queue.items) {
+            updateQueue(queue.copy(items = queue.items.filterNot { it.id == launched.id },
+                launched = launched, launchedFlowId = edit.owner))
+        }
+        saveOngoing()
     }
 
     fun onTitleChange(newTitle: String) {

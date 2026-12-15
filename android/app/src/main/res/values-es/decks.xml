@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="decks_title">Mazos</string>
+    <string name="deck_new">Nuevo mazo</string>
+    <string name="deck_add">Añadir mazo</string>
+    <string name="deck_edit_named">Editar %1$s</string>
+    <string name="deck_edit">Editar mazo</string>
+    <string name="deck_name">Nombre del mazo</string>
+    <string name="deck_empty">Crea tu primer mazo</string>
+    <string name="deck_add_entry">Añadir al mazo</string>
+    <string name="deck_add_another">Añadir otro</string>
+    <string name="deck_discard">¿Descartar los cambios del mazo?</string>
+    <string name="deck_search">Buscar mazos</string>
+    <string name="deck_no_matches">No se encontraron mazos</string>
+    <string name="deck_suggestion">Mazo · %1$s</string>
+    <string name="deck_queue_count">Cola · %1$s</string>
+    <string name="deck_save_failed">No se pudo guardar el mazo. Inténtalo de nuevo.</string>
+    <string name="deck_added_top">Se añadió %1$s de %2$s al principio de la cola.</string>
+    <string name="deck_added_bottom">Se añadió %1$s de %2$s al final de la cola.</string>
+    <plurals name="deck_flow_count">
+        <item quantity="one">%d Flow</item>
+        <item quantity="other">%d Flows</item>
+    </plurals>
+    <plurals name="deck_import_count">
+        <item quantity="one">Añadir %d Flow a la cola</item>
+        <item quantity="other">Añadir %d Flows a la cola</item>
+    </plurals>
+    <string name="deck_delete">Eliminar mazo</string>
+    <string name="deck_confirm_delete">¿Eliminar «%1$s»?</string>
+    <string name="deck_discard_entry">¿Descartar los cambios de este Flow?</string>
+    <string name="deck_edit_conflict">Este mazo ha cambiado. Vuelve a abrirlo para editar la última versión.</string>
+    <string name="deck_delete_failed">No se pudo eliminar el mazo. Inténtalo de nuevo.</string>
+    <string name="deck_preview_changed">El mazo ha cambiado. Revisa la vista previa antes de añadirlo.</string>
+    <string name="deck_import_failed">No se pudo añadir el mazo a la cola. Inténtalo de nuevo.</string>
+    <string name="deck_remove_flow">Quitar %1$s del mazo</string>
+    <string name="deck_empty_import">Crea un mazo en Horizonte para añadirlo aquí.</string>
+    <plurals name="deck_library_count">
+        <item quantity="one">%d mazo</item>
+        <item quantity="other">%d mazos</item>
+    </plurals>
+</resources>

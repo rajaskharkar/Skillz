@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="decks_title">डेक</string>
+    <string name="deck_new">नवीन डेक</string>
+    <string name="deck_add">डेक जोडा</string>
+    <string name="deck_edit_named">%1$s संपादित करा</string>
+    <string name="deck_edit">डेक संपादित करा</string>
+    <string name="deck_name">डेकचे नाव</string>
+    <string name="deck_empty">तुमचा पहिला डेक तयार करा</string>
+    <string name="deck_add_entry">डेकमध्ये जोडा</string>
+    <string name="deck_add_another">आणखी एक जोडा</string>
+    <string name="deck_discard">डेकमधील बदल टाकून द्यायचे?</string>
+    <string name="deck_search">डेक शोधा</string>
+    <string name="deck_no_matches">जुळणारे डेक सापडले नाहीत</string>
+    <string name="deck_suggestion">डेक · %1$s</string>
+    <string name="deck_queue_count">रांग · %1$s</string>
+    <string name="deck_save_failed">डेक जतन करता आला नाही. पुन्हा प्रयत्न करा.</string>
+    <string name="deck_added_top">%2$s मधील %1$s रांगेच्या सुरुवातीला जोडले.</string>
+    <string name="deck_added_bottom">%2$s मधील %1$s रांगेच्या शेवटी जोडले.</string>
+    <plurals name="deck_flow_count">
+        <item quantity="one">%d Flow</item>
+        <item quantity="other">%d Flow</item>
+    </plurals>
+    <plurals name="deck_import_count">
+        <item quantity="one">रांगेत %d Flow जोडा</item>
+        <item quantity="other">रांगेत %d Flow जोडा</item>
+    </plurals>
+    <string name="deck_delete">डेक हटवा</string>
+    <string name="deck_confirm_delete">“%1$s” हटवायचा?</string>
+    <string name="deck_discard_entry">या Flow मधील बदल टाकून द्यायचे?</string>
+    <string name="deck_edit_conflict">हा डेक बदलला आहे. नवीन आवृत्ती संपादित करण्यासाठी तो पुन्हा उघडा.</string>
+    <string name="deck_delete_failed">डेक हटवता आला नाही. पुन्हा प्रयत्न करा.</string>
+    <string name="deck_preview_changed">डेक बदलला आहे. जोडण्यापूर्वी नवीन पूर्वावलोकन पाहा.</string>
+    <string name="deck_import_failed">डेक रांगेत जोडता आला नाही. पुन्हा प्रयत्न करा.</string>
+    <string name="deck_remove_flow">%1$s डेकमधून काढा</string>
+    <string name="deck_empty_import">इथे जोडण्यासाठी क्षितिजमध्ये डेक तयार करा.</string>
+    <plurals name="deck_library_count">
+        <item quantity="one">%d डेक</item>
+        <item quantity="other">%d डेक</item>
+    </plurals>
+</resources>

@@ -5,7 +5,7 @@ import com.kingkharnivore.skillz.model.ui.FlowPlanListItemUiModel
 import com.kingkharnivore.skillz.model.state.ideagrove.IdeaGroveItemUiModel
 import com.kingkharnivore.skillz.viewmodel.TagUiModel
 
-enum class HorizonSection { PLANS, PLANNED_ARCS }
+enum class HorizonSection { PLANS, PLANNED_ARCS, DECKS }
 
 enum class PathsPrimaryTab { HABITS, PLANS, MEMORIES }
 
