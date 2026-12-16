@@ -10,26 +10,16 @@ import com.kingkharnivore.skillz.ui.screen.shell.inventory.resolveBadgePresentat
 @Composable
 fun rememberRewardRevealTextProvider(badgeIds: List<String> = emptyList()): RewardRevealTextProvider {
     val earnedBadgeReasons = badgeIds.distinct().associateWith { resolveBadgePresentation(it).description }
-    val powerTime = stringResource(R.string.power_reward_time)
-    val powerMovement = stringResource(R.string.power_reward_movement)
     val powerBadgeReasons = com.kingkharnivore.skillz.domain.achievement.RedBadgeCatalog.specs.associate { it.id to stringResource(it.descriptionRes) }
     val powerCurrencies = stringResource(R.string.power_reward_currencies)
     val resources = androidx.compose.ui.platform.LocalContext.current.resources
+    val pending = stringResource(R.string.reward_credit_pending)
     val redHint = stringResource(R.string.power_reward_red_hint)
     val redCreatureHint = stringResource(R.string.reward_card_red_creature_hint)
     val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
     val scyraPointsTemplate = stringResource(R.string.reward_card_scyra_points_template)
-    val pointsDeltaTemplate = stringResource(R.string.session_reward_points_value)
     val minutesTemplate = stringResource(R.string.session_reward_minutes_value)
     val quietMinutesTemplate = stringResource(R.string.reward_card_stillwater_quiet_minutes)
-    val carriedAsPearls = stringResource(R.string.reward_card_points_carried_as_pearls)
-    val scoreBuiltFrom = stringResource(R.string.reward_card_score_built_from)
-    val baseFlowTemplate = stringResource(R.string.reward_card_base_flow)
-    val timeBonusesTemplate = stringResource(R.string.reward_card_time_bonuses)
-    val surgeTemplate = stringResource(R.string.reward_card_surge)
-    val arcBonusTemplate = stringResource(R.string.reward_card_arc_bonus)
-    val arcMultiplierTemplate = stringResource(R.string.reward_card_arc_multiplier)
-    val swipeFlowHint = stringResource(R.string.reward_card_swipe_flow_hint)
     val swipeArcHint = stringResource(R.string.reward_card_swipe_arc_hint)
     val loggedStory = stringResource(R.string.session_reward_subtitle_logged_story)
     val timeLoggedTitle = stringResource(R.string.reward_card_time_logged_title)
@@ -97,8 +87,8 @@ fun rememberRewardRevealTextProvider(badgeIds: List<String> = emptyList()): Rewa
     val arcShellShapedBody = stringResource(R.string.reward_card_arc_shell_shaped_body)
 
     return object : RewardRevealTextProvider {
-        override fun powerMovement(points: Long) = powerMovement.format(locale, points)
-        override fun powerTime(points: Int) = powerTime.format(locale, points)
+        override fun pendingCredit() = pending
+        override fun creditedPearls(points: Int) = resources.getQuantityString(R.plurals.reward_shell_pearls, points, points)
         override fun powerCurrencies(pearls: Int, pebbles: Int) = powerCurrencies.format(locale,
             resources.getQuantityString(R.plurals.power_pearls_earned, pearls, pearls),
             resources.getQuantityString(R.plurals.power_pebbles_earned, pebbles, pebbles))
@@ -107,17 +97,8 @@ fun rememberRewardRevealTextProvider(badgeIds: List<String> = emptyList()): Rewa
         override fun redCreatureHint() = redCreatureHint
         override fun creatureZone(zone: CreatureZone) = creatureZones[zone] ?: zone.displayName
         override fun scyraPoints(points: Int) = scyraPointsTemplate.format(locale, points)
-        override fun pointsDelta(points: Int) = pointsDeltaTemplate.format(locale, points)
         override fun minutes(minutes: Int) = minutesTemplate.format(locale, minutes)
         override fun quietMinutes(minutes: Int) = quietMinutesTemplate.format(locale, minutes)
-        override fun carriedAsPearls() = carriedAsPearls
-        override fun scoreBuiltFrom() = scoreBuiltFrom
-        override fun baseFlow(points: Int) = baseFlowTemplate.format(locale, points)
-        override fun timeBonuses(points: Int) = timeBonusesTemplate.format(locale, points)
-        override fun surge(points: Int) = surgeTemplate.format(locale, points)
-        override fun arcBonus(points: Int) = arcBonusTemplate.format(locale, points)
-        override fun arcMultiplier(multiplier: Double) = arcMultiplierTemplate.format(locale, multiplier)
-        override fun swipeFlowHint() = swipeFlowHint
         override fun swipeArcHint() = swipeArcHint
         override fun loggedStory() = loggedStory
         override fun timeLoggedTitle() = timeLoggedTitle

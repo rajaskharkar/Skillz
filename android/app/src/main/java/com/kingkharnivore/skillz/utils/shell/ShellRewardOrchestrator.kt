@@ -41,6 +41,21 @@ class ShellRewardOrchestrator @Inject constructor(
     private val shellRewardEventRecorder: ShellRewardEventRecorder,
     private val objectiveCompletionProcessor: ObjectiveCompletionProcessor
 ) {
+    suspend fun creditedReward(sessionId: Long): ShellRewardResult? = db.withTransaction {
+        db.powerRewardDao().reward(sessionId)?.takeIf { it.completed }?.let { rewardFromReceipt(sessionId, it) }
+    }
+
+    private suspend fun rewardFromReceipt(sessionId: Long, receipt: SessionShellRewardEntity): ShellRewardResult {
+        val events = db.shellRewardEventDao().getEventsForSession(sessionId).filterNot { it.isArcAnimalGrant }
+        return ShellRewardResult(
+            pearlsEarned = receipt.pearls, pebblesEarned = receipt.pebbles,
+            stillwaterUnits = events.filter { it.rewardType == "STILLWATER_ADDED" }.sumOf { it.quantity },
+            badgeIds = events.filter { it.rewardType == "BADGE_UPDATED" }.mapNotNull { it.rewardId },
+            discoveryIds = events.filter { it.rewardType == "DISCOVERY_RECORDED" }.mapNotNull { it.rewardId },
+            grantedFindIds = events.filter { it.rewardType == "ANIMAL_GRANTED" }.flatMap { event -> List(event.quantity.toInt()) { requireNotNull(event.rewardId) } }
+        )
+    }
+
     suspend fun retryPending() {
         db.powerRewardDao().pending(System.currentTimeMillis() - 60_000L).forEach { id ->
             try {
@@ -65,14 +80,7 @@ class ShellRewardOrchestrator @Inject constructor(
         val ledger = db.powerRewardDao()
         val receipt = ledger.reward(session.id)
         if (receipt?.completed == true) {
-            val events = db.shellRewardEventDao().getEventsForSession(session.id).filterNot { it.isArcAnimalGrant }
-            return@withTransaction ShellRewardResult(
-                pearlsEarned = receipt.pearls, pebblesEarned = receipt.pebbles,
-                stillwaterUnits = events.filter { it.rewardType == "STILLWATER_ADDED" }.sumOf { it.quantity },
-                badgeIds = events.filter { it.rewardType == "BADGE_UPDATED" }.mapNotNull { it.rewardId },
-                discoveryIds = events.filter { it.rewardType == "DISCOVERY_RECORDED" }.mapNotNull { it.rewardId },
-                grantedFindIds = events.filter { it.rewardType == "ANIMAL_GRANTED" }.flatMap { event -> List(event.quantity.toInt()) { requireNotNull(event.rewardId) } }
-            )
+            return@withTransaction rewardFromReceipt(session.id, receipt)
         }
 
         val badgesBefore = db.userBadgeDao().getAll().filter { it.count > 0 }.map { it.badgeId }.toSet()

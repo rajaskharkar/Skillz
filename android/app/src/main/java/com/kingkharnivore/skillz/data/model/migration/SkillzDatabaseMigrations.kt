@@ -631,6 +631,14 @@ object SkillzDatabaseMigrations {
         }
     }
 
+    val MIGRATION_52_53 = object : Migration(52, 53) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            // Existing breakdowns keep the inputs that were awarded. Some older sessions
+            // have no breakdown at all. Never infer a payout from their composite Surge value.
+            addColumnIfMissing(db, "flow_reward_breakdowns", "scoringPolicy", "TEXT NOT NULL DEFAULT 'LEGACY'")
+        }
+    }
+
     val ALL_MIGRATIONS: Array<Migration> =
         LEGACY_TO_15_MIGRATIONS +
                 MIGRATION_13_14 +
@@ -663,7 +671,8 @@ object SkillzDatabaseMigrations {
                 MIGRATION_40_41 +
                 MIGRATION_41_42 +
                 MIGRATION_42_44 + MIGRATION_43_44 + MIGRATION_44_45 + MIGRATION_45_46 + MIGRATION_46_47 + MIGRATION_47_48 + MIGRATION_48_49 + MIGRATION_49_50 + MIGRATION_50_51 +
-                MIGRATION_51_52
+                MIGRATION_51_52 +
+                MIGRATION_52_53
 
     private fun addNotificationViewedAtColumns(db: SupportSQLiteDatabase) {
         listOf(

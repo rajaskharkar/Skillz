@@ -8,6 +8,7 @@ import com.kingkharnivore.skillz.model.state.flow.FlowRewardUiModel
 import com.kingkharnivore.skillz.model.state.flow.RewardRevealAnimationStyle
 import com.kingkharnivore.skillz.model.state.flow.RewardRevealCardType
 import com.kingkharnivore.skillz.utils.score.ScoreCalculator
+import com.kingkharnivore.skillz.model.FlowMode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -17,35 +18,17 @@ class RewardRevealMapperTest {
     private val text = FakeRewardRevealTextProvider()
 
     @Test
-    fun powerUsesTheSharedDeckWithoutReintroducingFlowMilestoneOrSurgePoints() {
-        val reward = FlowRewardUiModel(minutes=40,mode=com.kingkharnivore.skillz.model.FlowMode.POWER,
-            baseScyraPoints=60,tenMinuteBonuses=3,thirtyMinuteBonuses=1,sixtyMinuteBonuses=0,
-            finalScyraPoints=72,surgePoints=54,arcBonusPoints=12,arcMultiplierUsed=1.2,
-            shellPearlsEarned=72,shellPebblesEarned=72)
-        val cards=buildSessionRewardCards(reward,false,text,::findTitle,::badgeTitle,::discoveryTitle)
-        assertEquals(RewardRevealCardType.SCORE_BREAKDOWN,cards.first().type)
-        assertEquals("power",cards.first().iconKey)
-        assertEquals("72 Scyra Points",cards.first().title)
-        assertFalse(cards.first().body!!.contains("Time bonuses"))
-        assertFalse(cards.first().body!!.contains("Surge +"))
-        assertTrue(cards.first().body!!.contains("Arc bonus +12"))
-        assertEquals(1,cards.count { it.id=="session-pebbles" })
-        assertEquals("pebbles",cards.single { it.id=="session-pebbles" }.iconKey)
-    }
-
-    @Test
-    fun powerMovementIsShownSeparatelyFromTimeAndArc() {
-        val reward = FlowRewardUiModel(minutes=40,mode=com.kingkharnivore.skillz.model.FlowMode.POWER,
-            baseScyraPoints=60,tenMinuteBonuses=0,thirtyMinuteBonuses=0,sixtyMinuteBonuses=0,
-            finalScyraPoints=79,surgePoints=0,arcBonusPoints=12,arcMultiplierUsed=1.2,movementPoints=7,
-            shellPearlsEarned=79,shellPebblesEarned=79)
-        val powerText=object : RewardRevealTextProvider by text {
-            override fun powerMovement(points: Long) = "Movement +$points"
-        }
-        val card=buildSessionRewardCards(reward,false,powerText,::findTitle,::badgeTitle,::discoveryTitle).first()
-        assertEquals("79 Scyra Points",card.title)
-        assertTrue(card.body!!.contains("Movement +7"))
-        assertTrue(card.body!!.contains("Arc bonus +12"))
+    fun powerShowsItsOwnTimeAndMovementAwards() {
+        val score = ScoreCalculator.complete(40 * 60_000L, FlowMode.POWER, movementPoints = 7, arcMultiplier = 1.2)
+        val reward = FlowRewardUiModel(score, shellPearlsEarned = 133, shellPebblesEarned = 133)
+        val cards = buildSessionRewardCards(reward, false, text, ::findTitle, ::badgeTitle, ::discoveryTitle)
+        assertEquals("133 Scyra Points", cards.first().title)
+        assertEquals(30, score.milestones.milestonePoints)
+        assertEquals(35L, score.powerBonusPoints)
+        assertEquals(21L, score.reward.arcBonusPoints)
+        assertEquals(7L, score.reward.movementPoints)
+        assertEquals(score, cards.first().sessionBreakdown?.score)
+        assertEquals("pebbles", cards.single { it.id == "session-pebbles" }.iconKey)
     }
 
     @Test
@@ -60,67 +43,23 @@ class RewardRevealMapperTest {
     }
 
     @Test
-    fun fourMinuteSurgeEndedAtThreeMinutesTenSecondsShowsOnlyOneBonusPoint() {
-        val reward = surgeReward(targetMs = 240_000L, elapsedMs = 190_000L, finalPoints = 4)
+    fun scoreCardReceivesTheAwardedComponentsAndActualCurrencyReceipt() {
+        val score = ScoreCalculator.complete(580_000, surgeTargetMs = 600_000, arcMultiplier = 1.8)
+        val reward = FlowRewardUiModel(score, shellPearlsEarned = 32)
         val card = scoreCard(reward)
-
-        assertEquals(4, reward.surgePoints)
-        assertEquals("4 Scyra Points", card.title)
-        assertEquals("4 Scyra Points", card.amountText)
-        assertTrue(card.body!!.lines().contains("Base Flow 3"))
-        assertTrue(card.body!!.lines().contains("Surge +1"))
-        assertFalse(card.body!!.contains("Surge +4"))
-        assertTrue(card.contentDescription.contains("Surge +1"))
-        assertFalse(card.contentDescription.contains("Surge +4"))
+        assertEquals(score, card.sessionBreakdown?.score)
+        assertEquals("32 Scyra Points", card.title)
+        assertEquals("32 Pearls credited", card.subtitle)
+        assertEquals("Pending", scoreCard(reward.copy(shellPearlsEarned = 0, shellCreditPending = true)).subtitle)
     }
 
     @Test
-    fun surgeBonusSubtractsBaseMinutesWithoutSubtractingTimeBonusesAgain() {
-        val reward = surgeReward(targetMs = 1_800_000L, elapsedMs = 1_800_000L, finalPoints = 55)
-        val card = scoreCard(reward)
-
-        assertEquals(41, reward.surgePoints)
-        assertEquals(55, reward.baseScyraPoints)
-        assertTrue(card.body!!.lines().contains("Surge +11"))
-        assertTrue(card.body!!.lines().contains("Time bonuses +25"))
-        assertEquals("55 Scyra Points", card.title)
-    }
-
-    @Test
-    fun noExtraSurgePointsOmitsBonusInsteadOfShowingBaseOrNegativePoints() {
-        listOf(0, 3, 4).forEach { grossSurgePoints ->
-            val reward = surgeReward(targetMs = 240_000L, elapsedMs = 300_000L, finalPoints = 5)
-                .copy(surgePoints = grossSurgePoints)
-            val card = scoreCard(reward)
-
-            assertFalse(card.body!!.contains("Surge +"))
-            assertFalse(card.contentDescription.contains("Surge +"))
-            assertEquals("5 Scyra Points", card.title)
-        }
-    }
-
-    @Test
-    fun surgeDisplayDoesNotTreatArcOrMovementPointsAsSurgeBonus() {
-        val reward = surgeReward(targetMs = 240_000L, elapsedMs = 190_000L, finalPoints = 16)
-            .copy(movementPoints = 7L, arcBonusPoints = 6, arcMultiplierUsed = 1.6)
-        val card = scoreCard(reward)
-
-        assertTrue(card.body!!.lines().contains("Surge +1"))
-        assertTrue(card.body!!.lines().contains("Arc bonus +6"))
-        assertEquals("16 Scyra Points", card.title)
-    }
-
-    private fun surgeReward(targetMs: Long, elapsedMs: Long, finalPoints: Int): FlowRewardUiModel {
-        val breakdown = ScoreCalculator.breakdownFromDuration(elapsedMs)
-        return FlowRewardUiModel(
-            minutes = breakdown.minutes,
-            baseScyraPoints = breakdown.totalPoints,
-            tenMinuteBonuses = breakdown.tenMinuteBonuses,
-            thirtyMinuteBonuses = breakdown.thirtyMinuteBonuses,
-            sixtyMinuteBonuses = breakdown.sixtyMinuteBonuses,
-            finalScyraPoints = finalPoints,
-            surgePoints = ScoreCalculator.surgePoints(targetMs, elapsedMs)
-        )
+    fun calmModeOmitsTheScoredModelCurrencyAmountsAndPowerPebbleCard() {
+        val score = ScoreCalculator.complete(600_000, FlowMode.POWER, 600_000, 7, 1.8)
+        val cards = buildSessionRewardCards(FlowRewardUiModel(score, shellPearlsEarned = score.finalPoints,
+            shellPebblesEarned = score.finalPoints), true, text, ::findTitle, ::badgeTitle, ::discoveryTitle)
+        assertEquals(null, cards.first().sessionBreakdown)
+        assertFalse(cards.any { it.contentDescription.contains(score.finalPoints.toString()) || it.id == "session-pebbles" })
     }
 
     private fun scoreCard(reward: FlowRewardUiModel) = buildSessionRewardCards(
@@ -135,7 +74,7 @@ class RewardRevealMapperTest {
     @Test
     fun regularFlowUnifiesScyraPointsAndPearls() {
         val cards = buildSessionRewardCards(
-            reward = reward(finalScyraPoints = 482, shellPearlsEarned = 482),
+            reward = reward(shellPearlsEarned = 55),
             calmMode = false,
             text = text,
             findTitle = ::findTitle,
@@ -143,8 +82,8 @@ class RewardRevealMapperTest {
             discoveryTitle = ::discoveryTitle
         )
 
-        assertEquals("482 Scyra Points", cards.first().title)
-        assertEquals("Carried into The Shell as Pearls.", cards.first().subtitle)
+        assertEquals("55 Scyra Points", cards.first().title)
+        assertEquals("55 Pearls credited", cards.first().subtitle)
         assertEquals("Shape The Shell with Pearls.", cards.first { it.type == RewardRevealCardType.SHELL_BRIDGE }.destinationHint)
         assertFalse(cards.drop(1).any { it.amountText?.contains("482") == true && it.title.contains("Pearl") })
     }
@@ -280,7 +219,7 @@ class RewardRevealMapperTest {
 
         assertEquals(RewardRevealCardType.ARC_SCORE, cards.first().type)
         assertTrue(cards.first().body.orEmpty().contains("1240 Scyra Points"))
-        assertTrue(cards.first().body.orEmpty().contains("Carried into The Shell as Pearls."))
+        assertFalse(cards.first().body.orEmpty().contains("Pearls"))
         assertEquals(RewardRevealCardType.ARC_STORY_PLACEHOLDER, cards[1].type)
     }
 
@@ -374,21 +313,13 @@ class RewardRevealMapperTest {
 
     private fun reward(
         minutes: Int = 30,
-        finalScyraPoints: Int = 482,
         shellPearlsEarned: Int = 482,
         shellStillwaterUnits: Long = 0L,
         shellGrantedFindIds: List<String> = emptyList(),
         shellDiscoveryIds: List<String> = emptyList(),
         shellBadgeIds: List<String> = emptyList()
     ) = FlowRewardUiModel(
-        minutes = minutes,
-        baseScyraPoints = 300,
-        tenMinuteBonuses = 1,
-        thirtyMinuteBonuses = 1,
-        sixtyMinuteBonuses = 0,
-        finalScyraPoints = finalScyraPoints,
-        surgePoints = 40,
-        arcBonusPoints = 67,
+        score = ScoreCalculator.complete(minutes * 60_000L),
         shellPearlsEarned = shellPearlsEarned,
         shellStillwaterUnits = shellStillwaterUnits,
         shellGrantedFindIds = shellGrantedFindIds,
@@ -428,20 +359,15 @@ class RewardRevealMapperTest {
 }
 
 private class FakeRewardRevealTextProvider : RewardRevealTextProvider {
+    override fun creditedPearls(points: Int) = "$points Pearls credited"
+    override fun powerCurrencies(pearls: Int, pebbles: Int) = "$pearls Pearls · $pebbles Pebbles"
+    override fun pebbles(points: Int) = "$points Pebbles"
+    override fun pendingCredit() = "Pending"
     override fun redHint() = "View later in The Red."
     override fun redCreatureHint() = "View later in The Red."
     override fun scyraPoints(points: Int) = "$points Scyra Points"
-    override fun pointsDelta(points: Int) = "+$points"
     override fun minutes(minutes: Int) = "$minutes min"
     override fun quietMinutes(minutes: Int) = "$minutes quiet minutes carried into Stillwater."
-    override fun carriedAsPearls() = "Carried into The Shell as Pearls."
-    override fun scoreBuiltFrom() = "Built from:"
-    override fun baseFlow(points: Int) = "Base Flow $points"
-    override fun timeBonuses(points: Int) = "Time bonuses +$points"
-    override fun surge(points: Int) = "Surge +$points"
-    override fun arcBonus(points: Int) = "Arc bonus +$points"
-    override fun arcMultiplier(multiplier: Double) = "Arc multiplier: ${multiplier}×"
-    override fun swipeFlowHint() = "Swipe to see what Scyra brought back."
     override fun swipeArcHint() = "Swipe to see what this Arc brought back."
     override fun loggedStory() = "Logged into your story."
     override fun timeLoggedTitle() = "Time logged"

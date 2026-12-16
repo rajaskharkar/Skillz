@@ -1,0 +1,37 @@
+<resources>
+    <string name="reward_power_complete">Power Flow completed.</string>
+    <string name="reward_power_intention">You pushed beyond resistance.</string>
+    <string name="reward_surge_intention">You stayed true to your intention.</string>
+    <string name="reward_points_label">Scyra Points</string>
+    <string name="reward_credit_pending">Shell rewards pending.</string>
+    <plurals name="reward_shell_pearls">
+        <item quantity="one">%1$d Pearl carried into The Shell.</item>
+        <item quantity="other">%1$d Pearls carried into The Shell.</item>
+    </plurals>
+    <string name="reward_surge_target">Surge target · %1$s</string>
+    <string name="reward_early">%1$s early</string>
+    <string name="reward_overtime">%1$s over target</string>
+    <string name="reward_on_target">Right on target</string>
+    <string name="reward_accuracy">%1$s · %2$s timing accuracy</string>
+    <string name="reward_base">Base Flow</string>
+    <string name="reward_power_factor">Power · %1$s×</string>
+    <string name="reward_unrounded_subtotal">Before Arc (unrounded)</string>
+    <string name="reward_milestones">Time milestones</string>
+    <string name="reward_surge_factor">Surge · %1$s×</string>
+    <string name="reward_arc_factor">Arc · %1$s×</string>
+    <string name="reward_movement">Movement</string>
+    <string name="reward_subtotal">Before Arc</string>
+    <string name="reward_total">Total earned</string>
+    <string name="reward_movement_pending">Waiting for movement data.</string>
+    <string name="reward_show_details">How you earned this</string>
+    <string name="reward_hide_details">Hide details</string>
+    <string name="reward_surge_explanation">Finish by your target to earn up to 2× on elapsed time. Accuracy measures how close you finished, early or late.</string>
+    <string name="reward_arc_explanation">Arc boosts the subtotal, including Surge and movement. The result rounds to the nearest point.</string>
+    <string name="reward_power_explanation">Power multiplies your base points and time milestones. Any Surge bonus is added next.</string>
+    <string name="reward_power_arc_explanation">Arc uses the full subtotal before rounding. Bonus rows show whole points. Movement is added last.</string>
+    <string name="reward_milestone">%1$d-minute milestone</string>
+    <string name="reward_repeated">%1$d × +%2$d</string>
+    <string name="reward_steps">Steps recorded</string>
+    <string name="reward_next_arc">Next Arc multiplier</string>
+    <string name="reward_recorded_surge">Recorded Surge score (includes time) · %1$d</string>
+</resources>

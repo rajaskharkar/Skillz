@@ -1,32 +1,25 @@
 package com.kingkharnivore.skillz.model.state.flow
 
-data class FlowRewardUiModel(
-    val minutes: Int,
-    val mode: com.kingkharnivore.skillz.model.FlowMode = com.kingkharnivore.skillz.model.FlowMode.FLOW,
-    val shellPebblesEarned: Int = 0,
-    val baseScyraPoints: Int,
-    val tenMinuteBonuses: Int,
-    val thirtyMinuteBonuses: Int,
-    val sixtyMinuteBonuses: Int,
-    val finalScyraPoints: Int,
-    val surgePoints: Int,
-    val movementSteps: Long? = null,
-    val movementPoints: Long = 0L,
+import com.kingkharnivore.skillz.model.FlowMode
+import com.kingkharnivore.skillz.utils.score.FlowScore
 
-    // ARC
-    val arcIndexInArc: Int? = null,
-    val arcMultiplierUsed: Double? = null,
-    val arcBonusPoints: Int = 0,
+data class FlowRewardUiModel(
+    val score: FlowScore? = null, // An Arc-only summary has no session.
+    val sessionId: Long? = null,
+    val journey: String = "",
+    val movementSteps: Long? = null,
+    val movementPending: Boolean = false,
     val arcNextMultiplier: Double? = null,
-    val arcProgressTowardNextMs: Long = 0L,
-    val arcDidLevelUp: Boolean = false,
+    val shellCreditPending: Boolean = false,
     val shellPearlsEarned: Int = 0,
+    val shellPebblesEarned: Int = 0,
     val shellStillwaterUnits: Long = 0L,
     val shellGrantedFindIds: List<String> = emptyList(),
     val shellDiscoveryIds: List<String> = emptyList(),
     val shellBadgeIds: List<String> = emptyList(),
     val arcSummary: ArcSummaryUiModel? = null,
-    val isArcOnlySummary: Boolean = false,
-    /** Identifies the completed session independently from the next draft's mode. */
-    val isSoftSession: Boolean = false
-)
+    val isArcOnlySummary: Boolean = false
+) {
+    val isSoftSession get() = score?.mode == FlowMode.SOFT
+    val minutes get() = ((score?.durationMs ?: 0L) / 60_000L).toInt()
+}

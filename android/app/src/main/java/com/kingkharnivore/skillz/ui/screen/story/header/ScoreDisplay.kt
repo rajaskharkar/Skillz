@@ -13,7 +13,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kingkharnivore.skillz.R
@@ -35,9 +34,11 @@ fun ScoreDisplay(
         StoryPeriod.MONTH -> stringResource(R.string.score_display_label_month)
     }
 
-    val surgeLabel = stringResource(R.string.score_display_surge_bonus, surgeScore)
+    val surgeLabel = if (!calmMode && surgeScore > 0) {
+        stringResource(R.string.score_display_surge_bonus, surgeScore)
+    } else null
 
-    val a11yLabel = if (!calmMode && surgeScore > 0) {
+    val a11yLabel = if (surgeLabel != null) {
         stringResource(
             R.string.score_display_a11y_with_surge,
             score,
@@ -66,7 +67,7 @@ fun ScoreDisplay(
                 style = MaterialTheme.typography.displayLarge.copy(fontSize = 70.sp)
             )
 
-            if (!calmMode && surgeScore > 0) {
+            if (surgeLabel != null) {
                 Spacer(Modifier.height(6.dp))
                 Text(
                     text = surgeLabel,

@@ -396,8 +396,9 @@ private fun MemoryFlowDetails(flow: MemoryFlowUi, expanded: Boolean, onToggle: (
             Text(stringResource(flowModeLabel(mode)) +
                 " · " + formatDuration(session?.durationMs ?: receipt.durationMs), style = MaterialTheme.typography.bodyMedium)
             if (mode != FlowMode.SOFT) Text(stringResource(R.string.flow_card_scyra_score_value, session?.scyraPoints ?: receipt.score), style = MaterialTheme.typography.bodySmall)
-            val surge = session?.surgePoints ?: receipt.surgePoints
-            if (surge > 0) Text(stringResource(R.string.flow_card_surge_points_value, surge), style = MaterialTheme.typography.bodySmall)
+            (session?.surgePlannedMs ?: receipt.surgePlannedMs)?.let { target ->
+                Text(stringResource(R.string.reward_surge_target, formatDuration(target)), style = MaterialTheme.typography.bodySmall)
+            }
             val arcId = session?.arcId ?: receipt.arcId
             if (arcId != null) {
                 Text(stringResource(R.string.horizon_part_of_arc), style = MaterialTheme.typography.labelLarge)
@@ -407,6 +408,10 @@ private fun MemoryFlowDetails(flow: MemoryFlowUi, expanded: Boolean, onToggle: (
             }
         }
         if (expanded) {
+            val recordedSurge = session?.surgePoints ?: receipt.surgePoints
+            if (recordedSurge > 0) {
+                Text(stringResource(R.string.reward_recorded_surge, recordedSurge), style = MaterialTheme.typography.bodySmall)
+            }
             if (session != null) ExpandedChronicle("SESSION", session.id, session.description)
             else Text(stringResource(R.string.horizon_flow_removed), style = MaterialTheme.typography.bodySmall)
             IconButton(onClick = { deleting = true }, modifier = Modifier.align(Alignment.End)) {

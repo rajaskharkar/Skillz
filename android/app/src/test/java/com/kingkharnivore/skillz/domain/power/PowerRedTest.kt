@@ -14,13 +14,13 @@ import java.time.*
 
 class PowerRedTest {
     @Test fun scoringRoundsOnceAndPreservesLegacyFlow() {
-        assertEquals(15, ScoreCalculator.timeScore(10*60_000L, FlowMode.POWER))
-        assertEquals(72, ScoreCalculator.timeScore(40*60_000L, FlowMode.POWER, 1.2))
-        assertEquals(61, ScoreCalculator.timeScore(37*60_000L, FlowMode.POWER, 1.1))
+        assertEquals(23, ScoreCalculator.timeScore(10*60_000L, FlowMode.POWER))
+        assertEquals(126, ScoreCalculator.timeScore(40*60_000L, FlowMode.POWER, 1.2))
+        assertEquals(102, ScoreCalculator.timeScore(37*60_000L, FlowMode.POWER, 1.1))
         assertEquals(0, ScoreCalculator.timeScore(40*60_000L, FlowMode.SOFT))
         assertEquals(15, ScoreCalculator.breakdownFromDuration(10*60_000L).totalPoints)
         assertEquals(70, ScoreCalculator.breakdownFromDuration(40*60_000L).totalPoints)
-        assertEquals(68, ScoreCalculator.timeScore(37*60_000L, FlowMode.POWER, 1.1) + 7)
+        assertEquals(109, ScoreCalculator.timeScore(37*60_000L, FlowMode.POWER, 1.1) + 7)
         assertEquals(FlowMode.FLOW, FlowModeConverter().decode(0))
         assertEquals(FlowMode.SOFT, FlowModeConverter().decode(1))
         assertEquals(FlowMode.POWER, FlowModeConverter().decode(2))

@@ -20,7 +20,7 @@ import com.kingkharnivore.skillz.utils.health.MovementBonusCalculator
 import com.kingkharnivore.skillz.utils.health.FlowActiveIntervalNormalizer
 import com.kingkharnivore.skillz.utils.health.FlowActiveIntervalCodec
 import com.kingkharnivore.skillz.utils.health.FlowActiveInterval
-import com.kingkharnivore.skillz.data.model.entity.health.FlowRewardBreakdownEntity
+import com.kingkharnivore.skillz.utils.score.FlowScore
 import com.kingkharnivore.skillz.data.model.entity.health.FlowHealthSyncStatus
 import com.kingkharnivore.skillz.data.model.entity.health.FlowHealthSnapshotEntity
 import com.kingkharnivore.skillz.data.health.MovementReadResult
@@ -36,7 +36,6 @@ import com.kingkharnivore.skillz.data.model.entity.ChronicleOwnerType
 import com.kingkharnivore.skillz.ui.screen.chronicle.ChronicleStateHolder
 import com.kingkharnivore.skillz.utils.shell.ShellRewardEventRecorder
 import com.kingkharnivore.skillz.utils.shell.ShellRewardOrchestrator
-import com.kingkharnivore.skillz.utils.shell.ShellRewardResult
 import com.kingkharnivore.skillz.model.state.flow.ArcSummaryUiModel
 import com.kingkharnivore.skillz.model.state.flow.FlowRewardUiModel
 import com.kingkharnivore.skillz.model.state.flow.FlowQueue
@@ -76,6 +75,10 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
@@ -88,14 +91,8 @@ import java.util.Locale
 import java.util.UUID
 import javax.inject.Inject
 
-private fun FlowRewardUiModel.withShellReward(shellReward: ShellRewardResult): FlowRewardUiModel = copy(
-    shellPearlsEarned = shellReward.pearlsEarned,
-    shellPebblesEarned = shellReward.pebblesEarned,
-    shellStillwaterUnits = shellReward.stillwaterUnits,
-    shellGrantedFindIds = shellReward.grantedFindIds,
-    shellDiscoveryIds = shellReward.discoveryIds,
-    shellBadgeIds = shellReward.badgeIds
-)
+private fun FlowHealthSyncStatus?.awaitsMovement() =
+    this == FlowHealthSyncStatus.PENDING || this == FlowHealthSyncStatus.ERROR_RETRYABLE
 
 enum class FlowEndAction {
     SAVE_FLOW,
@@ -149,6 +146,14 @@ internal fun resolveFlowEndMode(
 internal fun usesBaseArcReward(isSoftMode: Boolean, completedArcSessionCount: Int): Boolean =
     isSoftMode || completedArcSessionCount == 0
 
+/** Launch source and the requested handoff do not change a completed session's award. */
+internal fun FlowUiState.completedScore(arc: ArcRuntimeState?, movementPoints: Long): FlowScore {
+    val duration = stopwatch.elapsedMs.coerceAtLeast(0L)
+    val multiplier = arc?.takeUnless { usesBaseArcReward(isSoftMode, it.sessionCountInArc) }
+        ?.let { ScoreCalculator.resolvedArcMultiplier(it.multiplier, duration) } ?: 1.0
+    return ScoreCalculator.complete(duration, mode, surgePlannedMs.takeIf { isSurgeOn }, movementPoints, multiplier)
+}
+
 data class PendingArcIdeaContinuation(
     val pulseId: Long,
     val pulseTitle: String?,
@@ -175,7 +180,6 @@ class FlowViewModel @Inject constructor(
     private val healthSettingsRepository: HealthSettingsRepository,
     private val healthPermissionRepository: HealthPermissionRepository,
     private val healthMovementDataSource: HealthConnectMovementDataSource,
-    private val flowHealthRepository: FlowHealthRepository,
     private val movementBonusCalculator: MovementBonusCalculator,
     private val movementBonusEligibilityPolicy: MovementBonusEligibilityPolicy,
     private val chronicleRepository: ChronicleRepository,
@@ -491,7 +495,28 @@ class FlowViewModel @Inject constructor(
     val completionState: StateFlow<FlowCompletionState> = _completionState.asStateFlow()
 
     private val _lastReward = MutableStateFlow<FlowRewardUiModel?>(null)
-    val lastReward: StateFlow<FlowRewardUiModel?> = _lastReward.asStateFlow()
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val lastReward: StateFlow<FlowRewardUiModel?> = _lastReward.flatMapLatest { initial ->
+        val score = initial?.score
+        val id = initial?.sessionId
+        if (id == null || score == null) return@flatMapLatest flowOf(initial)
+        sessionRepository.observeCompletionReward(id).distinctUntilChanged().map { stored ->
+            if (stored == null) return@map initial
+            val row = stored.breakdown
+            val updatedScore = score.copy(reward = score.reward.copy(
+                movementPoints = row.movementPoints, preMultiplierTotal = row.preMultiplierTotal,
+                arcBonusPoints = row.arcBonusPoints, finalScyraPoints = row.finalScyraPoints,
+                pearlsEarned = row.pearlsEarned
+            ), movementContribution = stored.movementContribution ?: 0L)
+            val receipt = if (initial.shellCreditPending && stored.credited) shellRewardOrchestrator.creditedReward(id) else null
+            initial.copy(score = updatedScore, movementSteps = stored.steps, movementPending = stored.status.awaitsMovement(),
+                shellCreditPending = !stored.credited, shellPearlsEarned = stored.pearls, shellPebblesEarned = stored.pebbles,
+                shellStillwaterUnits = receipt?.stillwaterUnits ?: initial.shellStillwaterUnits,
+                shellGrantedFindIds = receipt?.grantedFindIds ?: initial.shellGrantedFindIds,
+                shellDiscoveryIds = receipt?.discoveryIds ?: initial.shellDiscoveryIds,
+                shellBadgeIds = receipt?.badgeIds ?: initial.shellBadgeIds)
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     val pendingPlanCompletion = savedStateHandle.getStateFlow<Long?>("pendingPlanCompletionSession", null)
     private val _isAnsweringPlanCompletion = MutableStateFlow(false)
@@ -800,11 +825,8 @@ class FlowViewModel @Inject constructor(
 
     private fun isZeroDuration(durationMs: Long): Boolean = durationMs <= 0L
 
-    private fun nextArcMultiplier(chainBase: Double, realDurationMs: Long): Pair<Double, Boolean> {
-        val leveledUp = realDurationMs >= ArcRules.PROGRESS_STEP_MS
-        val next = if (leveledUp) chainBase + ArcRules.STEP else chainBase
-        return next to leveledUp
-    }
+    private fun nextArcMultiplier(chainBase: Double, realDurationMs: Long): Double =
+        if (realDurationMs >= ArcRules.PROGRESS_STEP_MS) chainBase + ArcRules.STEP else chainBase
 
     private fun syncArcUi() {
         val s = arcState
@@ -1345,13 +1367,6 @@ class FlowViewModel @Inject constructor(
 
             if (summary != null) {
                 _lastReward.value = FlowRewardUiModel(
-                    minutes = 0,
-                    baseScyraPoints = 0,
-                    tenMinuteBonuses = 0,
-                    thirtyMinuteBonuses = 0,
-                    sixtyMinuteBonuses = 0,
-                    finalScyraPoints = 0,
-                    surgePoints = 0,
                     arcSummary = summary,
                     isArcOnlySummary = true
                 )
@@ -1827,35 +1842,34 @@ class FlowViewModel @Inject constructor(
         return CompletionMovementRead(
             steps = totalSteps,
             movementPoints = points,
-            status = if (points > 0L) FlowHealthSyncStatus.CAPTURED else FlowHealthSyncStatus.NO_REWARD,
+            status = when {
+                sawNoData -> FlowHealthSyncStatus.PENDING
+                points > 0L -> FlowHealthSyncStatus.CAPTURED
+                else -> FlowHealthSyncStatus.NO_REWARD
+            },
             checkedAtMs = checkedAt
         )
     }
 
-    private suspend fun saveMovementSnapshotAndBreakdown(
-        sessionId: Long,
+    private fun completionSnapshot(
         state: FlowUiState,
         movementRead: CompletionMovementRead,
         sessionStart: Long,
         sessionEnd: Long,
-        activeIntervalJson: String?,
-        baseScyra: Int,
-        finalWithoutMovement: Int,
-        finalScyra: Int,
-        arcMultiplierUsed: Double?,
-        arcBonusPoints: Int
-    ) {
-        if (!state.healthEnabledAtStart && !state.movementBonusEligibleAtStart) return
+        activeIntervalJson: String,
+        score: FlowScore
+    ): FlowHealthSnapshotEntity? {
+        if (!state.healthEnabledAtStart && !state.movementBonusEligibleAtStart) return null
         val now = System.currentTimeMillis()
-        val snapshot = FlowHealthSnapshotEntity(
-            sessionId = sessionId,
+        return FlowHealthSnapshotEntity(
+            sessionId = 0,
             healthEnabledAtStart = state.healthEnabledAtStart,
             permissionGrantedAtStart = state.healthPermissionGrantedAtStart,
             status = if (state.movementBonusEligibleAtStart) movementRead.status else FlowHealthSyncStatus.NOT_ELIGIBLE,
             steps = movementRead.steps,
             rawMovementPoints = movementRead.movementPoints,
-            finalMovementScyraContribution = (finalScyra - finalWithoutMovement).coerceAtLeast(0).toLong(),
-            finalMovementPearlContribution = if (!state.isSoftMode) (finalScyra - finalWithoutMovement).coerceAtLeast(0).toLong() else 0L,
+            finalMovementScyraContribution = score.movementContribution,
+            finalMovementPearlContribution = if (!state.isSoftMode) score.movementContribution else 0L,
             firstCheckedAtMs = movementRead.checkedAtMs,
             lastCheckedAtMs = movementRead.checkedAtMs,
             capturedAtMs = if (movementRead.movementPoints > 0L) now else null,
@@ -1865,23 +1879,6 @@ class FlowViewModel @Inject constructor(
             flowEndTimeMs = sessionEnd,
             activeIntervalJson = activeIntervalJson
         )
-        val breakdown = FlowRewardBreakdownEntity(
-            sessionId = sessionId,
-            nonMovementPreMultiplierPoints = (if (state.mode == FlowMode.POWER) finalWithoutMovement else baseScyra).toLong(),
-            pulseBonusPoints = 0L,
-            surgeBonusPoints = 0L,
-            otherPreMultiplierBonusPoints = 0L,
-            movementPoints = movementRead.movementPoints,
-            preMultiplierTotal = (if (state.mode == FlowMode.POWER) finalWithoutMovement else baseScyra) + movementRead.movementPoints,
-            arcMultiplier = if (state.mode == FlowMode.POWER) 1.0 else arcMultiplierUsed ?: 1.0,
-            streakMultiplier = 1.0,
-            otherMultiplier = 1.0,
-            arcBonusPoints = arcBonusPoints.toLong(),
-            finalScyraPoints = finalScyra.toLong(),
-            pearlsEarned = if (!state.isSoftMode) finalScyra.toLong() else 0L,
-            pearlEligible = !state.isSoftMode
-        )
-        flowHealthRepository.upsertCompletion(snapshot, breakdown)
     }
 
     private suspend fun saveWithArcBehavior(endMode: FlowEndAction, queuedId: String?) {
@@ -1921,31 +1918,7 @@ class FlowViewModel @Inject constructor(
             val tagId = tagRepository.getOrCreateTagId(tagName)
             val isSoft = state.isSoftMode
 
-            val surgePoints = if (isSoft) {
-                0
-            } else {
-                ScoreCalculator.surgePoints(
-                    surgePlannedMs = state.surgePlannedMs,
-                    actualDurationMs = realDurationMs
-                )
-            }
-
-            val planned = if (isSoft) null else state.surgePlannedMs
-
-            val surgeSucceeded =
-                !isSoft &&
-                        state.isSurgeOn &&
-                        planned != null &&
-                        realDurationMs <= planned
-
-            val breakdown = ScoreCalculator.breakdownFromDuration(realDurationMs)
-            val baseScyra = if (state.mode == FlowMode.POWER) ScoreCalculator.timeScore(realDurationMs, state.mode) else if (isSoft) 0 else breakdown.totalPoints
-
-            val movementRead = readMovementForCompletionIfEligible(
-                state = state,
-                activeIntervals = completionActiveIntervals
-            )
-            val beforeArc = baseScyra + movementRead.movementPoints.toInt()
+            val movementRead = readMovementForCompletionIfEligible(state, completionActiveIntervals)
 
             var localArc = arcState
             if (localArc != null && isArcExpired(sessionStart, localArc)) {
@@ -1959,241 +1932,47 @@ class FlowViewModel @Inject constructor(
             val arcIdForSummary: Long? = localArc?.arcId
             val isInExistingArc = localArc != null
 
-            if (!state.isSoftMode && !isInExistingArc && endMode == FlowEndAction.CONTINUE_ARC) {
-                val firstSessionId = sessionRepository.addSessionAndPromoteChronicle(
-                    currentFlowInstanceId,
-                    SessionEntity(title = title, description = "", tagId = tagId, originPlanId = state.originPlanId,
-                        startTime = sessionStart, endTime = sessionEnd, durationMs = realDurationMs,
-                        activeIntervalJson = activeIntervalJson,
-                        surgePlannedMs = state.surgePlannedMs, surgePoints = surgePoints,
-                        scyraPoints = beforeArc, mode = state.mode),
-                    originPulseId = state.originPulseId
-                )
-                committedSessionId = firstSessionId
-                _completionState.value = FlowCompletionState.CoreCommitted(firstSessionId)
-
-                val arcId = System.currentTimeMillis()
-
-                arcPrefs.clearRecentlyEnded()
-
-                sessionRepository.updateArcFields(
-                    sessionId = firstSessionId,
-                    arcId = arcId,
-                    arcIndex = 1,
-                    arcMultiplierUsed = 1.0,
-                    arcBonusPoints = 0,
-                    finalScyraPoints = beforeArc
-                )
-
-                saveMovementSnapshotAndBreakdown(
-                    sessionId = firstSessionId,
-                    state = state,
-                    movementRead = movementRead,
-                    sessionStart = sessionStart,
-                    sessionEnd = sessionEnd,
-                    activeIntervalJson = activeIntervalJson,
-                    baseScyra = baseScyra,
-                    finalWithoutMovement = baseScyra,
-                    finalScyra = beforeArc,
-                    arcMultiplierUsed = 1.0,
-                    arcBonusPoints = 0
-                )
-
-                pulseRepository.attachLivePulsesToSession(
-                    flowInstanceId = currentFlowInstanceId,
-                    sessionId = firstSessionId,
-                    arcId = arcId
-                )
-
-
-                val shellReward = runCatching { shellRewardOrchestrator.onSessionCompleted(
-                    SessionEntity(
-                        id = firstSessionId,
-                        title = title,
-                        description = description,
-                        tagId = tagId,
-                        startTime = sessionStart,
-                        endTime = sessionEnd,
-                        durationMs = realDurationMs,
-                        activeIntervalJson = activeIntervalJson,
-                        surgePlannedMs = state.surgePlannedMs,
-                        surgePoints = surgePoints,
-                        scyraPoints = beforeArc,
-                        mode = state.mode,
-                        arcId = arcId,
-                        arcIndex = 1
-                    )
-                )
-                }.getOrDefault(ShellRewardResult())
-
-                arcState = ArcRuntimeState.afterFirstFlow(
-                    arcId = arcId,
-                    startedAtMs = sessionStart,
-                    endedAtMs = sessionEnd,
-                    isSoftFlow = false
-                )
-                arcPrefs.save(arcState!!)
-                syncArcUi()
-
-                _lastReward.value = FlowRewardUiModel(
-                mode = state.mode,
-                    minutes = breakdown.minutes,
-                    baseScyraPoints = baseScyra,
-                    tenMinuteBonuses = breakdown.tenMinuteBonuses,
-                    thirtyMinuteBonuses = breakdown.thirtyMinuteBonuses,
-                    sixtyMinuteBonuses = breakdown.sixtyMinuteBonuses,
-                    finalScyraPoints = beforeArc,
-                    surgePoints = surgePoints,
-                    movementSteps = movementRead.steps,
-                    movementPoints = movementRead.movementPoints,
-                    arcIndexInArc = 1,
-                    arcMultiplierUsed = null,
-                    arcBonusPoints = 0,
-                    arcNextMultiplier = arcState?.multiplier,
-                    arcProgressTowardNextMs = arcState?.progressMs ?: 0L,
-                    arcDidLevelUp = false
-                ).withShellReward(shellReward)
-
-                _awaitingNextFlowAfterContinue.value = true
-                stageQueueContinuation(queuedId)
-                queueArcIdeaContinuationPromptIfNeeded(firstSessionId, state)
-
-                baseStartTimeMs = null
-                accumulatedBeforeStartMs = 0L
-                activeIntervals.clear()
-                activeIntervalStartMs = null
-                stopTicker()
-                aliveFlowServiceController.stop()
-                clearOngoing()
-
-                queueCompletionQuestions(firstSessionId, continueArc = true)
-                _completionState.value = FlowCompletionState.Completed(firstSessionId)
-                return
-            }
-
-            var arcMultiplierUsed: Double? = null
-            var arcBonusPoints = 0
-            var arcIndex: Int? = null
-            var arcDidLevelUp = false
-            var nextMultiplier: Double? = null
-
-            var finalScyra = beforeArc
-            var finalWithoutMovement = baseScyra
-
-            if (isInExistingArc) {
-                val s = localArc!!
-
-                arcIndex = s.sessionCountInArc + 1
-
-                if (usesBaseArcReward(isSoft, s.sessionCountInArc)) {
-                    // Soft Flows and the first session of a pre-created Arc establish
-                    // continuity without duration tiers or accumulated Arc rewards.
-                    finalWithoutMovement = baseScyra
-                    finalScyra = beforeArc
-                    arcMultiplierUsed = ArcRuntimeState.BASE_MULTIPLIER
-                    arcBonusPoints = 0
-                    arcDidLevelUp = false
-                    nextMultiplier = ArcRuntimeState.BASE_MULTIPLIER
-                } else {
-                    val resWithoutMovement = ScoreCalculator.arcMath(
-                        beforeArcPoints = baseScyra,
-                        chainBase = s.multiplier,
-                        durationMs = realDurationMs
-                    )
-                    finalWithoutMovement = resWithoutMovement.finalPoints
-
-                    val res = ScoreCalculator.arcMath(
-                        beforeArcPoints = beforeArc,
-                        chainBase = s.multiplier,
-                        durationMs = realDurationMs
-                    )
-
-                    arcMultiplierUsed = res.arcMultiplierUsed
-                    arcBonusPoints = res.arcBonusPoints
-                    finalScyra = res.finalPoints
-
-                    val (forcedNext, forcedDidLevel) = nextArcMultiplier(
-                        chainBase = s.multiplier,
-                        realDurationMs = realDurationMs
-                    )
-                    arcDidLevelUp = forcedDidLevel
-                    nextMultiplier = forcedNext
-                }
-            }
-
-            if (state.mode == FlowMode.POWER) {
-                finalWithoutMovement = ScoreCalculator.timeScore(realDurationMs, state.mode, arcMultiplierUsed ?: 1.0)
-                finalScyra = finalWithoutMovement + movementRead.movementPoints.toInt()
-                arcBonusPoints = (finalWithoutMovement - baseScyra).coerceAtLeast(0)
-            }
-
+            val chain = localArc?.takeUnless { usesBaseArcReward(isSoft, it.sessionCountInArc) }
+            val score = state.completedScore(localArc, movementRead.movementPoints)
+            val surgeSucceeded = state.surgePlannedMs?.let { realDurationMs <= it } == true
+            val nextMultiplier = chain?.let { nextArcMultiplier(it.multiplier, realDurationMs) }
+                ?: ArcRuntimeState.BASE_MULTIPLIER
+            val arcId = localArc?.arcId ?: System.currentTimeMillis()
+            val session = SessionEntity(
+                title = title, description = description, tagId = tagId, originPlanId = state.originPlanId,
+                startTime = sessionStart, endTime = sessionEnd, durationMs = realDurationMs,
+                activeIntervalJson = activeIntervalJson, surgePlannedMs = state.surgePlannedMs.takeIf { state.isSurgeOn && !isSoft },
+                surgePoints = score.surge?.compositePoints ?: 0, scyraPoints = score.finalPoints, mode = state.mode,
+                arcId = arcId, arcIndex = (localArc?.sessionCountInArc ?: 0) + 1,
+                arcMultiplierUsed = score.reward.arcMultiplier, arcBonusPoints = score.reward.arcBonusPoints.toInt()
+            )
             val insertedId = sessionRepository.addSessionAndPromoteChronicle(
-                currentFlowInstanceId,
-                SessionEntity(title = title, description = "", tagId = tagId, originPlanId = state.originPlanId,
-                    startTime = sessionStart, endTime = sessionEnd, durationMs = realDurationMs,
-                    activeIntervalJson = activeIntervalJson,
-                    surgePlannedMs = state.surgePlannedMs, surgePoints = surgePoints,
-                    scyraPoints = finalScyra, mode = state.mode),
-                originPulseId = state.originPulseId
+                completingFlowInstanceId, session, state.originPulseId, score,
+                completionSnapshot(state, movementRead, sessionStart, sessionEnd, activeIntervalJson, score)
             )
             committedSessionId = insertedId
             _completionState.value = FlowCompletionState.CoreCommitted(insertedId)
 
-            // Saving the very first Flow must leave the same continuation candidate
-            // as explicitly choosing Continue Arc. Its reward remains a standalone reward.
-            val firstCompletedArc = if (!isInExistingArc) {
-                ArcRuntimeState.afterFirstFlow(
-                    arcId = System.currentTimeMillis(),
-                    startedAtMs = sessionStart,
-                    endedAtMs = sessionEnd,
-                    isSoftFlow = isSoft
-                ).also { candidate ->
-                    sessionRepository.updateArcFields(
-                        sessionId = insertedId,
-                        arcId = candidate.arcId,
-                        arcIndex = 1,
-                        arcMultiplierUsed = ArcRuntimeState.BASE_MULTIPLIER,
-                        arcBonusPoints = 0,
-                        finalScyraPoints = finalScyra
-                    )
-                    arcContinuationLifecycle.completeArc(candidate, sessionEnd)
-                }
-            } else null
-
-            pulseRepository.attachLivePulsesToSession(
-                flowInstanceId = currentFlowInstanceId,
-                sessionId = insertedId,
-                arcId = localArc?.arcId ?: firstCompletedArc?.arcId
-            )
-
-            if (isInExistingArc) {
-                // Completion ends the pause; between-Flow grace has its own deadline.
-                val s = ArcPauseTiming.endPause(localArc!!, sessionEnd)
-
-                sessionRepository.updateArcFields(
-                    sessionId = insertedId,
-                    arcId = s.arcId,
-                    arcIndex = arcIndex ?: (s.sessionCountInArc + 1),
-                    arcMultiplierUsed = arcMultiplierUsed ?: s.multiplier,
-                    arcBonusPoints = arcBonusPoints,
-                    finalScyraPoints = finalScyra
-                )
-
-                val newCount = s.sessionCountInArc + 1
-
-                arcState = if (isSoft) {
-                    s.afterCompletedSoftFlow(sessionEnd)
+            val startingArc = localArc == null && !isSoft && endMode == FlowEndAction.CONTINUE_ARC
+            if (localArc == null) {
+                val first = ArcRuntimeState.afterFirstFlow(arcId, sessionStart, sessionEnd, isSoft)
+                if (startingArc) {
+                    arcPrefs.clearRecentlyEnded()
+                    arcState = first
+                    arcPrefs.save(first)
+                    syncArcUi()
                 } else {
-                    s.copy(
-                        isPending = newCount < 2,
-                        multiplier = nextMultiplier ?: s.multiplier,
-                        progressMs = 0L,
-                        lastSessionEndTimeMs = sessionEnd,
-                        sessionCountInArc = newCount
-                    )
+                    arcContinuationLifecycle.completeArc(first, sessionEnd)
                 }
-
-                arcPrefs.save(arcState!!)
+            } else {
+                val previous = ArcPauseTiming.endPause(localArc, sessionEnd)
+                val count = previous.sessionCountInArc + 1
+                val next = if (isSoft) previous.afterCompletedSoftFlow(sessionEnd) else previous.copy(
+                    isPending = count < 2, multiplier = nextMultiplier, progressMs = 0L,
+                    lastSessionEndTimeMs = sessionEnd, sessionCountInArc = count
+                )
+                arcState = next
+                arcPrefs.save(next)
                 syncArcUi()
             }
 
@@ -2209,61 +1988,27 @@ class FlowViewModel @Inject constructor(
                 }
             }
 
-            saveMovementSnapshotAndBreakdown(
-                sessionId = insertedId,
-                state = state,
-                movementRead = movementRead,
-                sessionStart = sessionStart,
-                sessionEnd = sessionEnd,
-                activeIntervalJson = activeIntervalJson,
-                baseScyra = baseScyra,
-                finalWithoutMovement = finalWithoutMovement,
-                finalScyra = finalScyra,
-                arcMultiplierUsed = arcMultiplierUsed,
-                arcBonusPoints = arcBonusPoints
-            )
-
-            val shellReward = runCatching { shellRewardOrchestrator.onSessionCompleted(
-                SessionEntity(
-                    id = insertedId,
-                    title = title,
-                    description = description,
-                    tagId = tagId,
-                    startTime = sessionStart,
-                    endTime = sessionEnd,
-                    durationMs = realDurationMs,
-                    activeIntervalJson = activeIntervalJson,
-                    surgePlannedMs = state.surgePlannedMs,
-                    surgePoints = surgePoints,
-                    scyraPoints = finalScyra,
-                    mode = state.mode,
-                    arcId = localArc?.arcId ?: firstCompletedArc?.arcId,
-                    arcIndex = arcIndex ?: firstCompletedArc?.sessionCountInArc,
-                    arcMultiplierUsed = arcMultiplierUsed,
-                    arcBonusPoints = arcBonusPoints
-                )
-            )
-            }.getOrDefault(ShellRewardResult())
-
+            val shellReward = try {
+                shellRewardOrchestrator.onSessionCompleted(session.copy(id = insertedId))
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                // Objectives run after the currency transaction. Recover a committed receipt
+                // if that later operation failed, otherwise the durable retry remains pending.
+                shellRewardOrchestrator.creditedReward(insertedId)
+            }
             val baseReward = FlowRewardUiModel(
-                mode = state.mode,
-                minutes = breakdown.minutes,
-                baseScyraPoints = baseScyra,
-                tenMinuteBonuses = breakdown.tenMinuteBonuses,
-                thirtyMinuteBonuses = breakdown.thirtyMinuteBonuses,
-                sixtyMinuteBonuses = breakdown.sixtyMinuteBonuses,
-                finalScyraPoints = finalScyra,
-                surgePoints = surgePoints,
-                movementSteps = movementRead.steps,
-                movementPoints = movementRead.movementPoints,
-                arcIndexInArc = arcIndex,
-                arcMultiplierUsed = arcMultiplierUsed,
-                arcBonusPoints = arcBonusPoints,
-                arcNextMultiplier = arcState?.multiplier,
-                arcProgressTowardNextMs = arcState?.progressMs ?: 0L,
-                arcDidLevelUp = arcDidLevelUp,
-                isSoftSession = state.isSoftMode
-            ).withShellReward(shellReward)
+                score = score, sessionId = insertedId, journey = tagName, movementSteps = movementRead.steps,
+                movementPending = movementRead.status.awaitsMovement(),
+                arcNextMultiplier = arcState?.multiplier?.takeIf { endMode == FlowEndAction.CONTINUE_ARC },
+                shellCreditPending = shellReward == null,
+                shellPearlsEarned = shellReward?.pearlsEarned ?: 0,
+                shellPebblesEarned = shellReward?.pebblesEarned ?: 0,
+                shellStillwaterUnits = shellReward?.stillwaterUnits ?: 0,
+                shellGrantedFindIds = shellReward?.grantedFindIds.orEmpty(),
+                shellDiscoveryIds = shellReward?.discoveryIds.orEmpty(),
+                shellBadgeIds = shellReward?.badgeIds.orEmpty()
+            )
 
             val resolvedEndMode = resolveFlowEndMode(
                 requested = endMode,
@@ -2400,7 +2145,7 @@ class FlowViewModel @Inject constructor(
                 }
 
                 FlowEndAction.CONTINUE_ARC -> {
-                    if (!state.isSoftMode && state.isSurgeOn && state.surgePlannedMs != null) {
+                    if (!startingArc && !state.isSoftMode && state.isSurgeOn && state.surgePlannedMs != null) {
                         if (surgeSucceeded) {
                             surgeHapticsManager.playCompletedSuccess()
                         } else {
@@ -2418,7 +2163,7 @@ class FlowViewModel @Inject constructor(
                     accumulatedBeforeStartMs = 0L
                     activeIntervals.clear()
                     activeIntervalStartMs = null
-                    _uiState.update {
+                    if (!startingArc) _uiState.update {
                         it.copy(
                             stopwatch = StopwatchState(
                                 isRunning = false,

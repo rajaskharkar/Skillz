@@ -9,6 +9,7 @@ import com.kingkharnivore.skillz.data.repository.health.HealthPermissionReposito
 import com.kingkharnivore.skillz.data.repository.health.HealthSettingsRepository
 import kotlinx.coroutines.flow.first
 import java.time.Instant
+import com.kingkharnivore.skillz.data.model.entity.health.hasPostArcMovement
 import javax.inject.Inject
 
 class HealthRefreshUseCase @Inject constructor(
@@ -60,6 +61,7 @@ class HealthRefreshUseCase @Inject constructor(
                 pulseBonusPoints = currentBreakdown.pulseBonusPoints,
                 surgeBonusPoints = currentBreakdown.surgeBonusPoints,
                 otherPreMultiplierBonusPoints = currentBreakdown.otherPreMultiplierBonusPoints,
+                fixedPowerArcBonus = currentBreakdown.arcBonusPoints.takeIf { currentBreakdown.hasPostArcMovement },
                 existingMovementPoints = currentBreakdown.movementPoints,
                 oldFinalScyraPoints = currentBreakdown.finalScyraPoints,
                 arcMultiplier = currentBreakdown.arcMultiplier,
@@ -72,12 +74,17 @@ class HealthRefreshUseCase @Inject constructor(
         val newRawMovement = delayedReward.newRawMovementPoints
         val delta = delayedReward.deltaScyraPoints
         val status = if (newRawMovement > 0L) FlowHealthSyncStatus.CAPTURED else FlowHealthSyncStatus.NO_REWARD
+        val movementContribution = if (currentBreakdown.hasPostArcMovement) newRawMovement else {
+            val nonMovement = currentBreakdown.preMultiplierTotal - currentBreakdown.movementPoints
+            val multiplier = currentBreakdown.arcMultiplier * currentBreakdown.streakMultiplier * currentBreakdown.otherMultiplier
+            delayedReward.newFinalScyraPoints - MovementRewardRecalculator.boostedPoints(nonMovement, multiplier)
+        }
         val updatedSnapshot = snapshot.copy(
             status = status,
             steps = maxOf(snapshot.steps ?: 0L, steps),
             rawMovementPoints = newRawMovement,
-            finalMovementScyraContribution = (delayedReward.newFinalScyraPoints - currentBreakdown.nonMovementPreMultiplierPoints).coerceAtLeast(0L),
-            finalMovementPearlContribution = if (currentBreakdown.pearlEligible) delayedReward.pearlsEarned else 0L,
+            finalMovementScyraContribution = movementContribution,
+            finalMovementPearlContribution = if (currentBreakdown.pearlEligible) movementContribution else 0L,
             firstCheckedAtMs = snapshot.firstCheckedAtMs ?: nowMs,
             lastCheckedAtMs = nowMs,
             capturedAtMs = if (newRawMovement > 0L) nowMs else snapshot.capturedAtMs,
@@ -99,15 +106,14 @@ class HealthRefreshUseCase @Inject constructor(
         flowHealthRepository.applyDelayedMovementUpdateTransactionally(
             snapshot = updatedSnapshot,
             breakdown = updatedBreakdown,
-            finalScyraPoints = delayedReward.newFinalScyraPoints.toInt(),
+            finalScyraPoints = Math.toIntExact(delayedReward.newFinalScyraPoints),
             arcBonusPoints = delayedReward.newArcBonusPoints.toInt(),
-            pearlDelta = delta.toInt(),
             stablePearlReason = stablePearlReason
         )
     }
 
     private suspend fun updateSnapshotOnly(snapshot: FlowHealthSnapshotEntity, status: FlowHealthSyncStatus, nowMs: Long) {
-        flowHealthRepository.upsertSnapshot(
+        flowHealthRepository.updateIfSnapshotUnchanged(snapshot,
             snapshot.copy(
                 status = status,
                 firstCheckedAtMs = snapshot.firstCheckedAtMs ?: nowMs,

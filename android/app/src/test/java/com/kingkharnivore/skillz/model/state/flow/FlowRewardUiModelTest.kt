@@ -7,14 +7,9 @@ class FlowRewardUiModelTest {
     @Test
     fun softRewardRemainsSelfDescribingWhenDraftModeChanges() {
         val completedReward = FlowRewardUiModel(
-            minutes = 12,
-            baseScyraPoints = 0,
-            tenMinuteBonuses = 0,
-            thirtyMinuteBonuses = 0,
-            sixtyMinuteBonuses = 0,
-            finalScyraPoints = 0,
-            surgePoints = 0,
-            isSoftSession = true
+            score = com.kingkharnivore.skillz.utils.score.ScoreCalculator.complete(
+                12 * 60_000L, com.kingkharnivore.skillz.model.FlowMode.SOFT)
+
         )
 
         // Reward rendering reads this immutable completion metadata, not FlowUiState.

@@ -12,8 +12,10 @@ import com.kingkharnivore.skillz.data.repository.health.FlowHealthRepository
 import com.kingkharnivore.skillz.data.model.entity.health.*
 import com.kingkharnivore.skillz.domain.lookout.ObjectiveCompletionProcessor
 import com.kingkharnivore.skillz.model.FlowMode
+import com.kingkharnivore.skillz.utils.score.ScoreCalculator
 import com.kingkharnivore.skillz.utils.shell.*
 import com.kingkharnivore.skillz.utils.shell.lookout.ObjectiveProgressCalculator
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.*
 import org.junit.*
 import org.junit.Assert.*
@@ -64,6 +66,95 @@ class PowerPersistenceTest {
         assertEquals(before,db.powerRewardDao().balance())
         assertEquals(1,db.userBadgeDao().get("power_spark")?.count)
     }
+    @Test fun powerMilestonesAndArcPersistOnceAlongsideAnOlderPowerAward() = runBlocking {
+        val old = session(FlowMode.POWER, 15)
+        rewards.onSessionCompleted(old)
+        val score = ScoreCalculator.complete(600_000, FlowMode.POWER, arcMultiplier = 2.0)
+        val plan = db.flowPlanDao().insertFlowPlan(FlowPlanEntity(title = old.title, tagId = old.tagId))
+        val flow = old.copy(id = 0, originPlanId = plan, scyraPoints = score.finalPoints, arcId = 42, arcIndex = 2,
+            arcMultiplierUsed = 2.0, arcBonusPoints = score.reward.arcBonusPoints.toInt())
+        val repo = com.kingkharnivore.skillz.data.repository.FlowRepository(db.sessionDao(), db.tagDao(),
+            db.pulseDao(), db.arcMetadataDao(), db, db.chronicleDao(),
+            com.kingkharnivore.skillz.data.repository.ChronicleRepository(db, db.chronicleDao()))
+        val id = repo.addSessionAndPromoteChronicle("power-milestone", flow, score = score)
+        rewards.onSessionCompleted(flow.copy(id = id))
+        db.close(); open()
+        val saved = db.sessionDao().getSessionById(id)!!
+        assertEquals(45, saved.scyraPoints)
+        assertEquals(22, saved.arcBonusPoints)
+        assertEquals(45, db.horizonMemoryDao().getBySessionId(id)!!.score)
+        val receipt = db.flowHealthDao().observeCompletionReward(id).first()!!
+        assertEquals(23L, receipt.breakdown.preMultiplierTotal)
+        assertEquals(45L, receipt.breakdown.finalScyraPoints)
+        assertEquals(45, receipt.pearls)
+        assertEquals(45, receipt.pebbles)
+        rewards.onSessionCompleted(saved)
+        rewards.onSessionCompleted(old)
+        assertEquals(15, db.sessionDao().getSessionById(old.id)!!.scyraPoints)
+        assertEquals(60, shell.getPearlBalance())
+        assertEquals(60, db.powerRewardDao().balance())
+    }
+
+    @Test fun completedSurgePersistsOnceAndReconcilesConcurrentMovementAcrossRestart() = runBlocking {
+        val score = com.kingkharnivore.skillz.utils.score.ScoreCalculator.complete(
+            580_000, surgeTargetMs = 600_000, arcMultiplier = 1.8)
+        val plan = db.flowPlanDao().insertFlowPlan(FlowPlanEntity(title = "Practice", tagId = 1))
+        val flow = SessionEntity(title = "Practice", description = "", tagId = 1, originPlanId = plan,
+            startTime = 1, endTime = 580_001, durationMs = score.durationMs, surgePlannedMs = 600_000,
+            surgePoints = score.surge!!.compositePoints, scyraPoints = score.finalPoints, arcId = 42,
+            arcIndex = 2, arcMultiplierUsed = 1.8, arcBonusPoints = 14)
+        val repo = com.kingkharnivore.skillz.data.repository.FlowRepository(db.sessionDao(), db.tagDao(),
+            db.pulseDao(), db.arcMetadataDao(), db, db.chronicleDao(),
+            com.kingkharnivore.skillz.data.repository.ChronicleRepository(db, db.chronicleDao()))
+        val id = repo.addSessionAndPromoteChronicle("surge", flow, score = score)
+        assertEquals(id, repo.addSessionAndPromoteChronicle("surge", flow, score = score))
+        assertEquals(18, db.sessionDao().getSessionById(id)!!.surgePoints)
+        assertEquals(9L, db.flowHealthDao().getRewardBreakdown(id)!!.surgeBonusPoints)
+        assertFalse(db.flowHealthDao().observeCompletionReward(id).first()!!.credited)
+        assertEquals(32, rewards.onSessionCompleted(flow.copy(id = id)).pearlsEarned)
+        assertEquals(32, db.flowHealthDao().observeCompletionReward(id).first()!!.pearls)
+        val health = FlowHealthRepository(db, db.flowHealthDao(), db.sessionDao(), db.pearlLedgerDao())
+        suspend fun apply(steps: Long) {
+            val updated = com.kingkharnivore.skillz.utils.score.ScoreCalculator.complete(
+                580_000, surgeTargetMs = 600_000, movementPoints = steps / 100, arcMultiplier = 1.8)
+            val location = FlowHealthSnapshotEntity(id, true, true, FlowHealthSyncStatus.CAPTURED, steps,
+                steps / 100, updated.movementContribution, updated.movementContribution,
+                1, 1, 1, 1000, 1, 1, 580_001, null)
+            health.applyDelayedMovementUpdateTransactionally(location, updated.toStoredBreakdown(id),
+                updated.finalPoints, updated.reward.arcBonusPoints.toInt(), "steps-$steps")
+        }
+        coroutineScope { listOf(600L, 800L, 600L, 800L).map { async { apply(it) } }.awaitAll() }
+        db.close(); open()
+        val session = db.sessionDao().getSessionById(id)!!
+        assertEquals(47, session.scyraPoints)
+        assertEquals(47, db.horizonMemoryDao().getBySessionId(id)!!.score)
+        assertEquals(47, db.sessionDao().getSessionsForArc(42).sumOf { it.scyraPoints })
+        assertEquals(9L, db.flowHealthDao().getRewardBreakdown(id)!!.surgeBonusPoints)
+        assertEquals(15L, db.flowHealthDao().getSnapshot(id)!!.finalMovementPearlContribution)
+        val shown = db.flowHealthDao().observeCompletionReward(id).first()!!
+        assertEquals(47L, shown.breakdown.finalScyraPoints)
+        assertEquals(47, shown.pearls)
+        assertTrue(shown.credited)
+        assertEquals(47, rewards.onSessionCompleted(session).pearlsEarned)
+        assertEquals(47, shell.getPearlBalance())
+        assertEquals(47, ShellRewardEventRecorder(db.shellRewardEventDao()).summaryForArc(42).pearlsCarried)
+        assertEquals(0, db.powerRewardDao().balance())
+    }
+
+    @Test fun reopeningHistoricalSurgeDoesNotRepriceItsScoreOrReceipt() = runBlocking {
+        val old = SessionEntity(title = "Historical", description = "", tagId = 1, startTime = 1,
+            endTime = 580_001, durationMs = 580_000, surgePlannedMs = 600_000, surgePoints = 13,
+            scyraPoints = 16, arcMultiplierUsed = 1.8, arcBonusPoints = 7)
+        val saved = old.copy(id = db.sessionDao().insertSession(old))
+        rewards.onSessionCompleted(saved)
+        db.close(); open()
+        rewards.retryPending()
+        assertNull(db.flowHealthDao().getRewardBreakdown(saved.id))
+        assertEquals(saved, db.sessionDao().getSessionById(saved.id))
+        assertEquals(16, rewards.onSessionCompleted(saved).pearlsEarned)
+        assertEquals(16, shell.getPearlBalance())
+    }
+
     @Test fun multiCreatureRewardReconcilesOnceAndKeepsRewardsOnReplay() = runBlocking {
         val duration = 180 * 60_000L
         val flow = SessionEntity(title = "Long Flow", description = "", tagId = 1,
@@ -355,7 +446,7 @@ class PowerPersistenceTest {
             val snapshot = FlowHealthSnapshotEntity(s.id,true,true,FlowHealthSyncStatus.CAPTURED,
                 700,7,7,7,1,1,1,1000,1,s.startTime,s.endTime,null)
             val breakdown = FlowRewardBreakdownEntity(s.id,57,0,0,0,7,64,1.0,1.0,1.0,0,64,64,true)
-            health.applyDelayedMovementUpdateTransactionally(snapshot,breakdown,64,0,7,"movement-${s.id}-7")
+            health.applyDelayedMovementUpdateTransactionally(snapshot,breakdown,64,0,"movement-${s.id}-7")
         }
         val granted = session(FlowMode.POWER,57)
         rewards.onSessionCompleted(granted)
@@ -387,7 +478,7 @@ class PowerPersistenceTest {
             val snapshot=FlowHealthSnapshotEntity(flow.id,true,true,FlowHealthSyncStatus.CAPTURED,
                 movement*100,movement,movement,total.toLong(),1,1,1,1000,1,flow.startTime,flow.endTime,null)
             val breakdown=FlowRewardBreakdownEntity(flow.id,72,0,0,0,movement,total.toLong(),1.0,1.0,1.0,0,total.toLong(),total.toLong(),true)
-            health.applyDelayedMovementUpdateTransactionally(snapshot,breakdown,total,0,movement.toInt(),"movement-${flow.id}-$movement")
+            health.applyDelayedMovementUpdateTransactionally(snapshot,breakdown,total,0,"movement-${flow.id}-$movement")
         }
         apply(7); apply(10); apply(7); apply(10)
         assertEquals(82,db.sessionDao().getSessionById(flow.id)!!.scyraPoints)

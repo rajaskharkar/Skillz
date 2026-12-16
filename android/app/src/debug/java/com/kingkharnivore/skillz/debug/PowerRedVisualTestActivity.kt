@@ -100,7 +100,14 @@ class PowerRedVisualTestActivity : ComponentActivity() {
                                 FlowTimer("42:00",false,FlowMode.POWER)
                                 Text(stringResource(R.string.power_fixture_arc),color=MaterialTheme.colorScheme.tertiary)
                             }
-                            "completion", "completion-movement" -> Column(Modifier.padding(24.dp)) { SessionRewardContent(r = FlowRewardUiModel(42,mode=FlowMode.POWER,baseScyraPoints=63,tenMinuteBonuses=0,thirtyMinuteBonuses=0,sixtyMinuteBonuses=0,finalScyraPoints=if(scenario=="completion-movement")70 else 63,surgePoints=0,movementPoints=if(scenario=="completion-movement")7 else 0,shellPearlsEarned=if(scenario=="completion-movement")70 else 63,shellPebblesEarned=if(scenario=="completion-movement")70 else 63), calmMode=false) }
+                            "completion", "completion-movement" -> Column(Modifier.padding(24.dp)) {
+                                val score = com.kingkharnivore.skillz.utils.score.ScoreCalculator.complete(
+                                    42 * 60_000L, FlowMode.POWER,
+                                    movementPoints = if (scenario == "completion-movement") 7 else 0
+                                )
+                                SessionRewardContent(FlowRewardUiModel(score, shellPearlsEarned = score.finalPoints,
+                                    shellPebblesEarned = score.finalPoints), calmMode = false)
+                            }
                             "arc-pebbles" -> Column(Modifier.padding(24.dp)) {
                                 val text=com.kingkharnivore.skillz.ui.screen.flow.reward.rememberRewardRevealTextProvider()
                                 val arc=com.kingkharnivore.skillz.model.state.flow.ArcSummaryUiModel(3,60*60_000L,100,12,1.2,

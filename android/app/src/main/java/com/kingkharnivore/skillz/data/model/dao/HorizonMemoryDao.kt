@@ -26,6 +26,9 @@ interface HorizonMemoryDao {
     @Query("SELECT * FROM horizon_memories ORDER BY completedAt DESC, flowInstanceId DESC")
     fun observeAll(): Flow<List<HorizonMemoryEntity>>
 
+    @Query("UPDATE horizon_memories SET score = :score WHERE sessionId = :sessionId")
+    suspend fun updateScore(sessionId: Long, score: Int)
+
     @Query("UPDATE horizon_memories SET arcId = :arcId, arcMultiplier = :multiplier, score = :score WHERE sessionId = :sessionId")
     suspend fun updateArc(sessionId: Long, arcId: Long, multiplier: Double, score: Int)
 }

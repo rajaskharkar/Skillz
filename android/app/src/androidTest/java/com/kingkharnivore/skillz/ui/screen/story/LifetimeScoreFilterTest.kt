@@ -13,6 +13,8 @@ import com.kingkharnivore.skillz.data.health.HealthConnectMovementDataSource
 import com.kingkharnivore.skillz.data.model.SkillzDatabase
 import com.kingkharnivore.skillz.data.model.entity.SessionEntity
 import com.kingkharnivore.skillz.data.model.entity.TagEntity
+import com.kingkharnivore.skillz.data.model.entity.health.toStoredBreakdown
+import com.kingkharnivore.skillz.utils.score.ScoreCalculator
 import com.kingkharnivore.skillz.data.model.entity.shell.ObjectiveCompletionEntity
 import com.kingkharnivore.skillz.data.repository.*
 import com.kingkharnivore.skillz.data.repository.health.*
@@ -86,6 +88,8 @@ class LifetimeScoreFilterTest {
                 }
                 assertEquals(score, state.currentScore)
                 assertEquals(surge, state.currentSurgeScore)
+                assertEquals(surge, state.sessions.sumOf { it.compositeSurgePoints.toLong() })
+                assertEquals(0L, state.currentSurgeBonus)
                 assertEquals(count, state.sessions.size)
             }
             vm.onPeriodSelected(StoryPeriod.LIFETIME)
@@ -104,6 +108,20 @@ class LifetimeScoreFilterTest {
             expect(StoryPeriod.LIFETIME, setOf(music), 200, 20, 1)
             vm.onClearAllTags()
             expect(StoryPeriod.LIFETIME, emptySet(), 660, 65, 4)
+
+            val score = ScoreCalculator.complete(580_000, surgeTargetMs = 600_000, arcMultiplier = 1.8)
+            val id = db.sessionDao().insertSession(SessionEntity(
+                title = "New Surge", description = "", tagId = art, startTime = today,
+                endTime = today + score.durationMs, durationMs = score.durationMs, createdAt = today + score.durationMs,
+                surgePlannedMs = 600_000, surgePoints = score.surge!!.compositePoints, scyraPoints = score.finalPoints,
+                arcMultiplierUsed = 1.8, arcBonusPoints = score.reward.arcBonusPoints.toInt()
+            ))
+            db.flowHealthDao().upsertRewardBreakdown(score.toStoredBreakdown(id))
+            val mixed = withTimeout(10_000) { vm.uiState.first { it.currentSurgeBonus == 9L } }
+            assertEquals(692L, mixed.currentScore)
+            assertEquals(83L, mixed.currentSurgeScore)
+            assertEquals(9, mixed.sessions.single { it.sessionId == id }.surgePoints)
+            assertEquals(18, mixed.sessions.single { it.sessionId == id }.compositeSurgePoints)
         } finally {
             model?.viewModelScope?.coroutineContext?.get(Job)?.cancelAndJoin()
             db.close()

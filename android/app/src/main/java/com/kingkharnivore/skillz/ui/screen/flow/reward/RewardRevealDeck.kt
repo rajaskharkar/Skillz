@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -76,59 +77,63 @@ fun RewardRevealDeck(
     }
     val pagerState = rememberPagerState(pageCount = { safeCards.size })
 
-    Column(
-        modifier = modifier.fillMaxWidth(),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        HorizontalPager(
-            state = pagerState,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(360.dp),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 20.dp),
-            pageSpacing = 10.dp,
-            beyondViewportPageCount = 1
-        ) { page ->
-            val card = safeCards[page]
-            val selected = pagerState.currentPage == page
-            val animatedAlpha by animateFloatAsState(if (selected) 1f else 0.72f, label = "reward-card-alpha")
-            val animatedScale by animateFloatAsState(if (selected) 1f else 0.96f, label = "reward-card-scale")
-            val offsetY by animateFloatAsState(if (selected) 0f else 10f, label = "reward-card-offset")
-            val pageText = stringResource(R.string.reward_card_page_announcement, page + 1, safeCards.size)
-            RewardRevealCard(
-                card = card,
-                pageDescription = "$pageText. ${card.contentDescription}",
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        val desiredHeight = if (safeCards.first().sessionBreakdown != null) 480.dp else 360.dp
+        val pageHeight = minOf(desiredHeight, (maxHeight - 48.dp).coerceAtLeast(1.dp))
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            HorizontalPager(
+                state = pagerState,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .fillMaxHeight()
-                    .alpha(animatedAlpha)
-                    .scale(animatedScale)
-                    .offset { IntOffset(0, offsetY.roundToInt()) }
-            )
-        }
-
-        Text(
-            text = stringResource(R.string.reward_card_page_count, pagerState.currentPage + 1, safeCards.size),
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.70f)
-        )
-        Row(
-            modifier = Modifier.clearAndSetSemantics { },
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            safeCards.forEachIndexed { index, _ ->
-                val selected = index == pagerState.currentPage
-                Box(
+                    .height(pageHeight),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 20.dp),
+                pageSpacing = 10.dp,
+                beyondViewportPageCount = 1
+            ) { page ->
+                val card = safeCards[page]
+                val selected = pagerState.currentPage == page
+                val animatedAlpha by animateFloatAsState(if (selected) 1f else 0.72f, label = "reward-card-alpha")
+                val animatedScale by animateFloatAsState(if (selected) 1f else 0.96f, label = "reward-card-scale")
+                val offsetY by animateFloatAsState(if (selected) 0f else 10f, label = "reward-card-offset")
+                val pageText = stringResource(R.string.reward_card_page_announcement, page + 1, safeCards.size)
+                RewardRevealCard(
+                    card = card,
+                    pageDescription = if (card.sessionBreakdown != null) pageText else "$pageText. ${card.contentDescription}",
                     modifier = Modifier
-                        .height(6.dp)
-                        .width(if (selected) 18.dp else 6.dp)
-                        .background(
-                            color = if (selected) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.22f),
-                            shape = CircleShape
-                        )
+                        .fillMaxWidth()
+                        .fillMaxHeight()
+                        .alpha(animatedAlpha)
+                        .scale(animatedScale)
+                        .offset { IntOffset(0, offsetY.roundToInt()) }
                 )
+            }
+
+            Text(
+                text = stringResource(R.string.reward_card_page_count, pagerState.currentPage + 1, safeCards.size),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.70f)
+            )
+            Row(
+                modifier = Modifier.clearAndSetSemantics { },
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                safeCards.forEachIndexed { index, _ ->
+                    val selected = index == pagerState.currentPage
+                    Box(
+                        modifier = Modifier
+                            .height(6.dp)
+                            .width(if (selected) 18.dp else 6.dp)
+                            .background(
+                                color = if (selected) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.22f),
+                                shape = CircleShape
+                            )
+                    )
+                }
             }
         }
     }
@@ -155,6 +160,10 @@ private fun RewardRevealCard(
                 .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            card.sessionBreakdown?.let {
+                SessionScoreCard(it, card.subtitle)
+                return@Column
+            }
             RewardIcon(card)
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 card.chip?.let { RewardRevealChip(it) }

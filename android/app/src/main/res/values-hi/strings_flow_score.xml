@@ -1,0 +1,37 @@
+<resources>
+    <string name="reward_power_complete">पावर फ़्लो पूरा हुआ।</string>
+    <string name="reward_power_intention">आपने मुश्किल के बावजूद आगे कदम बढ़ाया।</string>
+    <string name="reward_surge_intention">आप अपने इरादे पर कायम रहे।</string>
+    <string name="reward_points_label">Scyra अंक</string>
+    <string name="reward_credit_pending">द शेल के इनाम लंबित हैं।</string>
+    <plurals name="reward_shell_pearls">
+        <item quantity="one">%1$d पर्ल द शेल में पहुँचा।</item>
+        <item quantity="other">%1$d पर्ल द शेल में पहुँचे।</item>
+    </plurals>
+    <string name="reward_surge_target">सर्ज लक्ष्य · %1$s</string>
+    <string name="reward_early">%1$s पहले</string>
+    <string name="reward_overtime">लक्ष्य से %1$s ज़्यादा</string>
+    <string name="reward_on_target">बिल्कुल तय समय पर</string>
+    <string name="reward_accuracy">%1$s · समय की सटीकता %2$s</string>
+    <string name="reward_base">बेस फ़्लो</string>
+    <string name="reward_power_factor">पावर · %1$s×</string>
+    <string name="reward_unrounded_subtotal">आर्क से पहले (बिना राउंड किए)</string>
+    <string name="reward_milestones">समय के पड़ाव</string>
+    <string name="reward_surge_factor">सर्ज · %1$s×</string>
+    <string name="reward_arc_factor">आर्क · %1$s×</string>
+    <string name="reward_movement">गतिविधि</string>
+    <string name="reward_subtotal">आर्क से पहले</string>
+    <string name="reward_total">कुल अर्जित अंक</string>
+    <string name="reward_movement_pending">गतिविधि के डेटा की प्रतीक्षा है।</string>
+    <string name="reward_show_details">अंक कैसे मिले</string>
+    <string name="reward_hide_details">विवरण छिपाएँ</string>
+    <string name="reward_surge_explanation">तय समय तक पूरा करने पर बिताए गए समय के लिए 2× तक अंक मिलते हैं। सटीकता बताती है कि आप तय समय से कितने पहले या बाद में रुके।</string>
+    <string name="reward_arc_explanation">आर्क सर्ज और गतिविधि समेत उप-योग को गुणा करता है। परिणाम निकटतम पूर्ण अंक तक राउंड होता है।</string>
+    <string name="reward_power_explanation">पावर का गुणक बेस अंक और समय के बोनस के योग पर लगता है। फिर सर्ज बोनस, अगर मिला हो, जुड़ता है।</string>
+    <string name="reward_power_arc_explanation">आर्क का गुणक लगाने के बाद ही कुल अंक राउंड होते हैं। बोनस पूरे अंकों में दिखते हैं। गतिविधि के अंक अंत में जुड़ते हैं।</string>
+    <string name="reward_milestone">%1$d मिनट का पड़ाव</string>
+    <string name="reward_repeated">%1$d × +%2$d</string>
+    <string name="reward_steps">दर्ज कदम</string>
+    <string name="reward_next_arc">अगला आर्क गुणक</string>
+    <string name="reward_recorded_surge">दर्ज सर्ज स्कोर (समय सहित) · %1$d</string>
+</resources>

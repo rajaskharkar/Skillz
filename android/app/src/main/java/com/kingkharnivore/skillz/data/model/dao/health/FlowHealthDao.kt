@@ -1,5 +1,6 @@
 package com.kingkharnivore.skillz.data.model.dao.health
 
+import androidx.room.Embedded
 import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
@@ -11,8 +12,33 @@ import com.kingkharnivore.skillz.data.model.entity.health.FlowHealthSyncStatus
 import com.kingkharnivore.skillz.data.model.entity.health.FlowRewardBreakdownEntity
 import kotlinx.coroutines.flow.Flow
 
+data class AwardedSurge(val sessionId: Long, val surgeBonusPoints: Int)
+
+data class CompletionRewardSnapshot(
+    @Embedded val breakdown: FlowRewardBreakdownEntity,
+    val steps: Long?,
+    val status: FlowHealthSyncStatus?,
+    val movementContribution: Long?,
+    val credited: Boolean,
+    val pearls: Int,
+    val pebbles: Int
+)
+
 @Dao
 interface FlowHealthDao {
+    @Query("""
+        SELECT b.*, h.steps, h.status, h.finalMovementScyraContribution AS movementContribution,
+            r.completed AS credited, r.pearls, r.pebbles
+        FROM flow_reward_breakdowns b
+        JOIN session_shell_reward r ON r.sessionId = b.sessionId
+        LEFT JOIN flow_health_snapshots h ON h.sessionId = b.sessionId
+        WHERE b.sessionId = :sessionId
+    """)
+    fun observeCompletionReward(sessionId: Long): Flow<CompletionRewardSnapshot?>
+
+    @Query("SELECT sessionId, surgeBonusPoints FROM flow_reward_breakdowns WHERE surgeBonusPoints > 0")
+    fun observeAwardedSurges(): Flow<List<AwardedSurge>>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertSnapshot(snapshot: FlowHealthSnapshotEntity)
 
