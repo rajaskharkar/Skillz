@@ -23,5 +23,6 @@ data class FlowListItemUiModel(
     val arcBonusPoints: Int = 0,
     val movementSteps: Long? = null,
     val movementPoints: Long = 0L,
-    val movementBonusUpdatedAfterSync: Boolean = false
+    val movementBonusUpdatedAfterSync: Boolean = false,
+    val compositeSurgePoints: Int = 0
 )

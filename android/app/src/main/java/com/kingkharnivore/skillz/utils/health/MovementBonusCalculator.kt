@@ -50,6 +50,8 @@ data class FlowRewardBreakdown(
  * future multipliers plug into one formula instead of duplicating health-specific math.
  */
 object MovementRewardRecalculator {
+    fun boostedPoints(subtotal: Long, multiplier: Double): Long = (subtotal * multiplier).roundToLong()
+
     fun withMovementPoints(
         nonMovementPreMultiplierPoints: Long,
         pulseBonusPoints: Long = 0L,
@@ -64,7 +66,7 @@ object MovementRewardRecalculator {
         val preMultiplierTotal = nonMovementPreMultiplierPoints + pulseBonusPoints + surgeBonusPoints +
             otherPreMultiplierBonusPoints + movementPoints
         val multiplier = arcMultiplier * streakMultiplier * otherMultiplier
-        val finalScyraPoints = (preMultiplierTotal * multiplier).roundToLong()
+        val finalScyraPoints = boostedPoints(preMultiplierTotal, multiplier)
         val arcBonusPoints = (finalScyraPoints - preMultiplierTotal).coerceAtLeast(0L)
         return FlowRewardBreakdown(
             nonMovementPreMultiplierPoints = nonMovementPreMultiplierPoints,
@@ -132,6 +134,7 @@ data class StoredMovementRewardContext(
     val otherPreMultiplierBonusPoints: Long = 0L,
     val existingMovementPoints: Long,
     val oldFinalScyraPoints: Long,
+    val fixedPowerArcBonus: Long? = null,
     val arcMultiplier: Double = 1.0,
     val streakMultiplier: Double = 1.0,
     val otherMultiplier: Double = 1.0,
@@ -158,6 +161,14 @@ object DelayedMovementRewardPolicy {
             context.existingMovementPoints,
             calculator.calculateMovementPoints(steps)
         )
+        // Power movement is credited after Arc. Its original single-rounded time award is fixed.
+        context.fixedPowerArcBonus?.let { arcBonus ->
+            val fixedTime = context.oldFinalScyraPoints - context.existingMovementPoints
+            val total = Math.addExact(fixedTime, newRawMovementPoints)
+            val delta = total - context.oldFinalScyraPoints
+            return DelayedMovementRewardResult(newRawMovementPoints, total, fixedTime - arcBonus, arcBonus,
+                delta, if (context.pearlEligible) delta else 0L, if (context.pearlEligible) total else 0L)
+        }
         val recalculated = MovementRewardRecalculator.withMovementPoints(
             nonMovementPreMultiplierPoints = context.nonMovementPreMultiplierPoints,
             pulseBonusPoints = context.pulseBonusPoints,

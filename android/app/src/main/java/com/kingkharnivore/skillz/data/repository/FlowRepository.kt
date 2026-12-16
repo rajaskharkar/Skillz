@@ -5,6 +5,9 @@ import com.kingkharnivore.skillz.data.model.dao.SessionDao
 import com.kingkharnivore.skillz.data.model.dao.TagDao
 import com.kingkharnivore.skillz.data.model.dao.ArcMetadataDao
 import com.kingkharnivore.skillz.data.model.SkillzDatabase
+import com.kingkharnivore.skillz.data.model.entity.health.toStoredBreakdown
+import com.kingkharnivore.skillz.data.model.entity.health.FlowHealthSnapshotEntity
+import com.kingkharnivore.skillz.utils.score.FlowScore
 import androidx.room.withTransaction
 import com.kingkharnivore.skillz.data.repository.shell.LifetimePointsBadgeRecorder
 import com.kingkharnivore.skillz.data.model.entity.SessionEntity
@@ -30,6 +33,8 @@ class FlowRepository @Inject constructor(
     private val chronicleDao: ChronicleDao,
     private val chronicleRepository: ChronicleRepository
 ) {
+    fun observeCompletionReward(id: Long) = database.flowHealthDao().observeCompletionReward(id)
+
     suspend fun findCreatedSession(flowInstanceId: String): Long? =
         sessionDao.findCreatedSession(flowInstanceId)
 
@@ -49,7 +54,9 @@ class FlowRepository @Inject constructor(
     suspend fun addSessionAndPromoteChronicle(
         flowInstanceId: String,
         session: SessionEntity,
-        originPulseId: Long? = null
+        originPulseId: Long? = null,
+        score: FlowScore? = null,
+        healthSnapshot: FlowHealthSnapshotEntity? = null
     ): Long =
         chronicleRepository.finalizeOwner(ChronicleOwnerType.ACTIVE_FLOW, flowInstanceId) {
           database.withTransaction {
@@ -60,6 +67,8 @@ class FlowRepository @Inject constructor(
                 resolveActivity(session.title, session.tagId, session.originPlanId, originPulseId)
             } else null
             val id = sessionDao.insertSession(session.copy(originPlanId = association?.plan?.id))
+            score?.let { database.flowHealthDao().upsertRewardBreakdown(it.toStoredBreakdown(id)) }
+            healthSnapshot?.let { database.flowHealthDao().upsertSnapshot(it.copy(sessionId = id)) }
             // Commit the Idea journey with the Flow and its creation receipt. Retrying is idempotent.
             association?.pulse?.let { pulse ->
                 val grove = database.ideaGroveDao()

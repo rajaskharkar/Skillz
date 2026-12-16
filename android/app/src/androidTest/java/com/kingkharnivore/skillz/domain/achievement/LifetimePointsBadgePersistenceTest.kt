@@ -104,11 +104,11 @@ class LifetimePointsBadgePersistenceTest {
             8200L, 8200, 8200, 0, 300, 300, 300, null, 1, 100, 200, null)
         val breakdown = com.kingkharnivore.skillz.data.model.entity.health.FlowRewardBreakdownEntity(
             id, 900, 0, 0, 0, 8200, 9100, 1.0, 1.0, 1.0, 900, 10000, 0, false)
-        health.applyDelayedMovementUpdateTransactionally(snapshot, breakdown, 10000, 900, 0, null)
+        health.applyDelayedMovementUpdateTransactionally(snapshot, breakdown, 10000, 900, null)
         val earned = awards().sortedBy { it.badgeId }
         assertEquals(2, earned.size)
         assertTrue(earned.all { it.count == 1 && it.isNew })
-        health.applyDelayedMovementUpdateTransactionally(snapshot, breakdown, 10000, 900, 0, null)
+        health.applyDelayedMovementUpdateTransactionally(snapshot, breakdown, 10000, 900, null)
         assertEquals(earned, awards().sortedBy { it.badgeId })
     }
 

@@ -11,6 +11,7 @@ data class RewardRevealCardUiModel(
     val iconKey: String? = null,
     val destinationHint: String? = null,
     val contentDescription: String,
+    val sessionBreakdown: FlowRewardUiModel? = null,
     val animationStyle: RewardRevealAnimationStyle = RewardRevealAnimationStyle.NONE
 )
 

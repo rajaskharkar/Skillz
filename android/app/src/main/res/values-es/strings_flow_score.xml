@@ -1,0 +1,37 @@
+<resources>
+    <string name="reward_power_complete">Power Flow completado.</string>
+    <string name="reward_power_intention">Superaste la resistencia.</string>
+    <string name="reward_surge_intention">Seguiste tu intención.</string>
+    <string name="reward_points_label">Puntos Scyra</string>
+    <string name="reward_credit_pending">Recompensas de The Shell pendientes.</string>
+    <plurals name="reward_shell_pearls">
+        <item quantity="one">%1$d Pearl llegó a The Shell.</item>
+        <item quantity="other">%1$d Pearls llegaron a The Shell.</item>
+    </plurals>
+    <string name="reward_surge_target">Objetivo de Surge · %1$s</string>
+    <string name="reward_early">%1$s antes</string>
+    <string name="reward_overtime">%1$s por encima del objetivo</string>
+    <string name="reward_on_target">Justo a tiempo</string>
+    <string name="reward_accuracy">%1$s · %2$s de precisión</string>
+    <string name="reward_base">Flow base</string>
+    <string name="reward_power_factor">Power · %1$s×</string>
+    <string name="reward_unrounded_subtotal">Antes de Arc (sin redondear)</string>
+    <string name="reward_milestones">Hitos de tiempo</string>
+    <string name="reward_surge_factor">Surge · %1$s×</string>
+    <string name="reward_arc_factor">Arc · %1$s×</string>
+    <string name="reward_movement">Movimiento</string>
+    <string name="reward_subtotal">Antes de Arc</string>
+    <string name="reward_total">Total obtenido</string>
+    <string name="reward_movement_pending">Esperando datos de movimiento.</string>
+    <string name="reward_show_details">Cómo lo conseguiste</string>
+    <string name="reward_hide_details">Ocultar detalles</string>
+    <string name="reward_surge_explanation">Termina antes de la hora prevista o justo a tiempo para ganar hasta 2× por el tiempo dedicado. La precisión mide cuánto te acercaste al objetivo, por adelanto o por retraso.</string>
+    <string name="reward_arc_explanation">Arc multiplica el subtotal con Surge y movimiento incluidos. El resultado se redondea al punto más cercano.</string>
+    <string name="reward_power_explanation">Power multiplica los puntos base y los bonos por tiempo. Después se suma el bono de Surge, si lo hay.</string>
+    <string name="reward_power_arc_explanation">Arc usa el subtotal sin redondear. Los bonos se muestran en puntos enteros. El movimiento se suma al final.</string>
+    <string name="reward_milestone">Hito de %1$d minutos</string>
+    <string name="reward_repeated">%1$d × +%2$d</string>
+    <string name="reward_steps">Pasos registrados</string>
+    <string name="reward_next_arc">Siguiente multiplicador de Arc</string>
+    <string name="reward_recorded_surge">Puntuación de Surge registrada (incluye el tiempo) · %1$d</string>
+</resources>

@@ -31,13 +31,11 @@ fun JourneySessionDetail(
 ) {
     val noDescriptionText = stringResource(R.string.journey_session_detail_no_description)
     val durationLabel = stringResource(R.string.journey_session_detail_duration)
-    val baseScoreLabel = stringResource(R.string.journey_session_detail_base_score)
     val scyraScoreLabel = stringResource(R.string.journey_session_detail_scyra_score)
     val surgeLabel = stringResource(R.string.journey_session_detail_surge)
     val openFullFlowText = stringResource(R.string.journey_session_detail_open_full_flow)
 
     val durationText = formatDuration(session.durationMs)
-    val baseScoreValue = session.score.toString()
 
     val scyraScoreValue = stringResource(
         R.string.journey_session_detail_scyra_score_value,
@@ -119,11 +117,6 @@ fun JourneySessionDetail(
             DetailStatRow(
                 label = durationLabel,
                 value = durationText
-            )
-
-            DetailStatRow(
-                label = baseScoreLabel,
-                value = baseScoreValue
             )
 
             DetailStatRow(

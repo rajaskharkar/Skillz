@@ -14,25 +14,16 @@ import com.kingkharnivore.skillz.utils.shell.CreatureRealm
 import com.kingkharnivore.skillz.utils.shell.CreatureZone
 
 interface RewardRevealTextProvider {
-    fun powerMovement(points: Long): String = pointsDelta(points.toInt())
-    fun powerTime(points: Int): String = baseFlow(points)
-    fun powerCurrencies(pearls: Int, pebbles: Int): String = carriedAsPearls()
-    fun pebbles(points: Int): String = pointsDelta(points)
+    fun creditedPearls(points: Int): String
+    fun pendingCredit(): String
+    fun powerCurrencies(pearls: Int, pebbles: Int): String
+    fun pebbles(points: Int): String
     fun redHint(): String = shellHint()
     fun redCreatureHint(): String = shellHint()
     fun creatureZone(zone: CreatureZone): String = zone.displayName
     fun scyraPoints(points: Int): String
-    fun pointsDelta(points: Int): String
     fun minutes(minutes: Int): String
     fun quietMinutes(minutes: Int): String
-    fun carriedAsPearls(): String
-    fun scoreBuiltFrom(): String
-    fun baseFlow(points: Int): String
-    fun timeBonuses(points: Int): String
-    fun surge(points: Int): String
-    fun arcBonus(points: Int): String
-    fun arcMultiplier(multiplier: Double): String
-    fun swipeFlowHint(): String
     fun swipeArcHint(): String
     fun loggedStory(): String
     fun timeLoggedTitle(): String
@@ -88,43 +79,26 @@ fun buildSessionRewardCards(
     discoveryTitle: (String) -> String?
 ): List<RewardRevealCardUiModel> {
     val cards = mutableListOf<RewardRevealCardUiModel>()
-    val isPower = reward.mode == com.kingkharnivore.skillz.model.FlowMode.POWER
-    val timeFirst = calmMode
-    val scoreBody = buildList {
-        if (timeFirst) {
-            add(text.minutes(reward.minutes))
-            add(text.loggedStory())
-        } else {
-            add(text.scoreBuiltFrom())
-            if (isPower) { add(text.minutes(reward.minutes)); add(text.powerTime(reward.baseScyraPoints)) }
-            else add(text.baseFlow(reward.baseScyraPoints))
-            val totalTimeBonuses = reward.tenMinuteBonuses * 5 + reward.thirtyMinuteBonuses * 15 + reward.sixtyMinuteBonuses * 50
-            if (!isPower && totalTimeBonuses > 0) add(text.timeBonuses(totalTimeBonuses))
-            // The stored Surge score includes the minute-based Flow score, but not time
-            // bonuses. Show only its extra points; leave awarded totals and stored data intact.
-            val surgeBonusPoints = (reward.surgePoints - reward.minutes).coerceAtLeast(0)
-            if (!isPower && surgeBonusPoints > 0) add(text.surge(surgeBonusPoints))
-            if (reward.arcBonusPoints > 0) add(text.arcBonus(reward.arcBonusPoints))
-            reward.arcMultiplierUsed?.let { add(text.arcMultiplier(it)) }
-            if (isPower && reward.movementPoints > 0) add(text.powerMovement(reward.movementPoints))
-            add(text.swipeFlowHint())
-        }
-    }.joinToString("\n")
-    val scoreTitle = if (timeFirst) text.timeLoggedTitle() else text.scyraPoints(reward.finalScyraPoints)
-    val scoreSubtitle = if (isPower && reward.shellPearlsEarned > 0) text.powerCurrencies(reward.shellPearlsEarned, reward.shellPebblesEarned) else if (!timeFirst && reward.shellPearlsEarned > 0) text.carriedAsPearls() else text.loggedStory()
+    val score = requireNotNull(reward.score)
+    val isPower = score.mode == com.kingkharnivore.skillz.model.FlowMode.POWER
+    val title = if (calmMode) text.timeLoggedTitle() else text.scyraPoints(score.finalPoints)
+    val subtitle = when {
+        calmMode -> text.loggedStory()
+        reward.shellCreditPending -> text.pendingCredit()
+        isPower && reward.shellPebblesEarned > 0 -> text.powerCurrencies(reward.shellPearlsEarned, reward.shellPebblesEarned)
+        reward.shellPearlsEarned > 0 -> text.creditedPearls(reward.shellPearlsEarned)
+        else -> text.loggedStory()
+    }
     cards += RewardRevealCardUiModel(
-        id = "session-score",
-        type = RewardRevealCardType.SCORE_BREAKDOWN,
-        title = scoreTitle,
-        subtitle = scoreSubtitle,
-        body = scoreBody,
-        amountText = if (timeFirst) text.minutes(reward.minutes) else text.scyraPoints(reward.finalScyraPoints),
+        id = "session-score", type = RewardRevealCardType.SCORE_BREAKDOWN,
+        title = title, subtitle = subtitle, amountText = if (calmMode) text.minutes(reward.minutes) else title,
+        body = reward.journey.takeIf { calmMode && it.isNotBlank() },
         iconKey = if (isPower) "power" else "score",
-        contentDescription = listOf(scoreTitle, scoreSubtitle, scoreBody).joinToString(". "),
-        animationStyle = if (reward.shellPearlsEarned > 0) RewardRevealAnimationStyle.PEARL_GLOW else RewardRevealAnimationStyle.NONE
+        sessionBreakdown = reward.takeUnless { calmMode },
+        contentDescription = if (calmMode) listOf(title, text.minutes(reward.minutes), subtitle).joinToString(". ") else title
     )
 
-    if (isPower && reward.shellPebblesEarned > 0) {
+    if (!calmMode && isPower && reward.shellPebblesEarned > 0) {
         val amount = text.pebbles(reward.shellPebblesEarned)
         cards += RewardRevealCardUiModel(
             id = "session-pebbles", type = RewardRevealCardType.SHELL_BRIDGE,
@@ -134,7 +108,7 @@ fun buildSessionRewardCards(
         )
     }
 
-    cards += buildShellRewardCards(
+    val discoveries = buildShellRewardCards(
         reward = reward,
         text = text,
         findTitle = findTitle,
@@ -142,20 +116,22 @@ fun buildSessionRewardCards(
         discoveryTitle = discoveryTitle
     )
 
+    cards += discoveries.filterNot { calmMode && it.type == RewardRevealCardType.SHELL_BRIDGE }
+
     if (cards.size == 1) {
         cards += RewardRevealCardUiModel(
             id = "session-shell-quiet",
             type = RewardRevealCardType.EMPTY_SHELL_MEANING,
             title = text.shellWasShapedTitle(),
-            body = if (reward.shellPearlsEarned > 0) text.shellWasShapedBody() else text.loggedStory(),
+            body = if (!calmMode && reward.shellPearlsEarned > 0) text.shellWasShapedBody() else text.loggedStory(),
             iconKey = "shell",
-            destinationHint = if (reward.shellPearlsEarned > 0) text.pearlBasinHint() else text.shellHint(),
+            destinationHint = if (!calmMode && reward.shellPearlsEarned > 0) text.pearlBasinHint() else text.shellHint(),
             contentDescription = listOf(
                 text.shellWasShapedTitle(),
-                if (reward.shellPearlsEarned > 0) text.shellWasShapedBody() else text.loggedStory(),
-                if (reward.shellPearlsEarned > 0) text.pearlBasinHint() else text.shellHint()
+                if (!calmMode && reward.shellPearlsEarned > 0) text.shellWasShapedBody() else text.loggedStory(),
+                if (!calmMode && reward.shellPearlsEarned > 0) text.pearlBasinHint() else text.shellHint()
             ).joinToString(". "),
-            animationStyle = RewardRevealAnimationStyle.PEARL_GLOW
+            animationStyle = RewardRevealAnimationStyle.NONE
         )
     }
 
@@ -166,6 +142,11 @@ fun buildSoftRewardCards(
     reward: FlowRewardUiModel,
     text: RewardRevealTextProvider
 ): List<RewardRevealCardUiModel> {
+    if (reward.shellCreditPending) return listOf(RewardRevealCardUiModel(
+        id = "soft-pending", type = RewardRevealCardType.STILLWATER_RESULT,
+        title = text.stillwaterAddedTitle(), body = text.pendingCredit(),
+        contentDescription = listOf(text.stillwaterAddedTitle(), text.pendingCredit()).joinToString(". ")
+    ))
     val dropsText = text.softDropsGained(reward.shellStillwaterUnits)
     return listOf(
         RewardRevealCardUiModel(
@@ -198,7 +179,7 @@ fun buildArcSummaryRewardCards(
         add(text.totalDuration(durationText))
         if (showScore) {
             add(text.scyraPoints(arc.totalFinalPoints))
-            add(text.carriedAsPearls())
+            if (arc.shellSummary.pearlsCarried > 0) add(text.creditedPearls(arc.shellSummary.pearlsCarried))
             add(text.peakMultiplier(arc.peakMultiplier))
             if (arc.totalArcBonusPoints > 0) add(text.arcBonusLine(arc.totalArcBonusPoints))
             add(text.swipeArcHint())
@@ -219,7 +200,7 @@ fun buildArcSummaryRewardCards(
     )
 
     val shell = arc.shellSummary
-    if (shell.pebblesCarried > 0) {
+    if (!calmMode && shell.pebblesCarried > 0) {
         val amount = text.pebbles(shell.pebblesCarried)
         cards += RewardRevealCardUiModel(
             id = "arc-pebbles", type = RewardRevealCardType.SHELL_BRIDGE,

@@ -163,7 +163,7 @@ class ShellContentCatalogTest {
         val slot = ShellContentCatalog.focusSlots.single { it.slotId == "surge_current_nook" }
 
         assertEquals(ShellSlotType.SURGE_CURRENT, slot.slotType)
-        assertTrue(slot.titleRes != 0)
+        assertEquals(R.string.shell_slot_surge_current_nook, slot.titleRes)
         listOf(
             ShellContentCatalog.FOCUS_MINNOW,
             ShellContentCatalog.FOCUS_SEAHORSE,
@@ -190,7 +190,9 @@ class ShellContentCatalogTest {
         assertFalse(strings.contains("Coral " + "Reef"))
         assertTrue(strings.contains("""shell_basin_soon_upgrade">%1${'$'}s · %2${'$'}s"""))
         assertTrue(strings.contains("""<string name="shell_slot_surge_current_nook">Surge Current Nook</string>"""))
-        assertTrue(strings.contains("Surge rewards can be displayed here. Complete a Surge to bring a Current into this nook."))
+        // The nook is reserved. The catalog has no Current collectible to grant for a Surge.
+        assertFalse(strings.contains("Complete a Surge to bring a Current into this nook."))
+        assertTrue(strings.contains("""<string name="shell_pulse_mystery">Take a quiet moment in the Focus Room.</string>"""))
         assertFalse(strings.contains("Surge energy will bring the reef alive."))
         assertFalse(strings.contains("Reserved for Surge and Current echoes."))
     }

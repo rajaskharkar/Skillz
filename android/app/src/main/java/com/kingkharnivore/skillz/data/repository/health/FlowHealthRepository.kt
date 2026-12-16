@@ -9,6 +9,9 @@ import com.kingkharnivore.skillz.data.model.dao.shell.PearlLedgerDao
 import com.kingkharnivore.skillz.data.model.entity.health.FlowHealthSnapshotEntity
 import com.kingkharnivore.skillz.data.model.entity.health.FlowHealthSyncStatus
 import com.kingkharnivore.skillz.data.model.entity.health.FlowRewardBreakdownEntity
+import com.kingkharnivore.skillz.data.model.entity.shell.PebbleLedgerEntity
+import com.kingkharnivore.skillz.data.model.entity.shell.ShellRewardEventEntity
+import com.kingkharnivore.skillz.data.model.entity.shell.ShellRewardEventTypes
 import com.kingkharnivore.skillz.data.model.entity.shell.PearlLedgerEntity
 import kotlinx.coroutines.flow.Flow
 import java.util.UUID
@@ -20,10 +23,13 @@ class FlowHealthRepository @Inject constructor(
     private val sessionDao: SessionDao,
     private val pearlLedgerDao: PearlLedgerDao
 ) {
+    fun observeAwardedSurges() = dao.observeAwardedSurges()
     fun observeSnapshots(): Flow<List<FlowHealthSnapshotEntity>> = dao.observeSnapshots()
     suspend fun getSnapshot(sessionId: Long): FlowHealthSnapshotEntity? = dao.getSnapshot(sessionId)
     suspend fun getRewardBreakdown(sessionId: Long): FlowRewardBreakdownEntity? = dao.getRewardBreakdown(sessionId)
-    suspend fun upsertSnapshot(snapshot: FlowHealthSnapshotEntity) = dao.upsertSnapshot(snapshot)
+    suspend fun updateIfSnapshotUnchanged(previous: FlowHealthSnapshotEntity, updated: FlowHealthSnapshotEntity) = db.withTransaction {
+        if (dao.getSnapshot(previous.sessionId) == previous) dao.upsertSnapshot(updated)
+    }
     suspend fun upsertCompletion(snapshot: FlowHealthSnapshotEntity, breakdown: FlowRewardBreakdownEntity) =
         dao.upsertCompletionSnapshotAndBreakdown(snapshot, breakdown)
 
@@ -59,22 +65,22 @@ class FlowHealthRepository @Inject constructor(
         breakdown: FlowRewardBreakdownEntity,
         finalScyraPoints: Int,
         arcBonusPoints: Int,
-        pearlDelta: Int,
         stablePearlReason: String?
     ) = db.withTransaction {
         val session = sessionDao.getSessionById(snapshot.sessionId) ?: return@withTransaction
         val power = session.mode == com.kingkharnivore.skillz.model.FlowMode.POWER
         // Health reads may overlap or return out of order. Power's time/Arc award is
         // already final; reconcile only the additional movement against the persisted score.
-        if (power && (finalScyraPoints < session.scyraPoints ||
-                breakdown.movementPoints < (dao.getRewardBreakdown(session.id)?.movementPoints ?: 0))) return@withTransaction
-        val actualDelta = if (power) (finalScyraPoints - session.scyraPoints).coerceAtLeast(0) else pearlDelta
+        if (finalScyraPoints < session.scyraPoints ||
+                breakdown.movementPoints < (dao.getRewardBreakdown(session.id)?.movementPoints ?: 0)) return@withTransaction
+        val actualDelta = (finalScyraPoints - session.scyraPoints).coerceAtLeast(0)
         val preservedArcBonus = if (power) session.arcBonusPoints else arcBonusPoints
         dao.upsertSnapshot(if (power) snapshot.copy(
             finalMovementPearlContribution = if (breakdown.pearlEligible) snapshot.finalMovementScyraContribution else 0L
         ) else snapshot)
         dao.upsertRewardBreakdown(if (power) breakdown.copy(arcBonusPoints = preservedArcBonus.toLong()) else breakdown)
         sessionDao.updateRewardPoints(snapshot.sessionId, finalScyraPoints, preservedArcBonus)
+        db.horizonMemoryDao().updateScore(session.id, finalScyraPoints)
         LifetimePointsBadgeRecorder.reconcile(db)
         if (actualDelta > 0 && stablePearlReason != null) {
             val sourceId = snapshot.sessionId.toString()
@@ -83,10 +89,28 @@ class FlowHealthRepository @Inject constructor(
                 // If initial rewards are still pending, their authoritative score already
                 // includes this movement. Persist a zero-value receipt so replay cannot
                 // award the delta again after the pending grant finishes.
-                val grantDelta = if (db.powerRewardDao().reward(snapshot.sessionId)?.completed == false) 0 else actualDelta
+                val receipt = db.powerRewardDao().reward(snapshot.sessionId)
+                val grantDelta = if (receipt?.completed == false) 0 else actualDelta
                 if (grantDelta > 0 && power) {
-                    db.powerRewardDao().insert(com.kingkharnivore.skillz.data.model.entity.shell.PebbleLedgerEntity(
+                    db.powerRewardDao().insert(PebbleLedgerEntity(
                         "movement:$sourceId:$stablePearlReason", grantDelta, sourceId, System.currentTimeMillis()))
+                }
+                if (grantDelta > 0) {
+                    if (receipt?.completed == true) db.powerRewardDao().update(receipt.copy(
+                        pearls = receipt.pearls + grantDelta,
+                        pebbles = receipt.pebbles + if (power) grantDelta else 0
+                    ))
+                    val amounts = buildList {
+                        add(ShellRewardEventTypes.PEARLS_CARRIED)
+                        if (power) add(ShellRewardEventTypes.PEBBLES_CARRIED)
+                    }
+                    db.shellRewardEventDao().insertAll(amounts.map { type ->
+                        ShellRewardEventEntity(
+                            id = "$stablePearlReason:$type", sourceSessionId = session.id, arcId = session.arcId,
+                            rewardType = type, rewardId = null, quantity = grantDelta.toLong(),
+                            occurredAt = System.currentTimeMillis()
+                        )
+                    })
                 }
                 pearlLedgerDao.insert(
                     PearlLedgerEntity(

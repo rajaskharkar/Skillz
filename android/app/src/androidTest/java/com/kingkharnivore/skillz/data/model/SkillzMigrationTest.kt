@@ -45,12 +45,24 @@ class SkillzMigrationTest {
     }
 
     @Test fun migration41To42PreservesEveryExistingColumnAcrossAllTables() {
-        val before = helper.createDatabase(TEST_DB, 41)
+        assertEveryColumnPreserved(41, 42, 42)
+    }
+
+    @Test fun scoringMigrationPreservesEveryColumnAcrossAllTablesIncludingDecks() {
+        assertEveryColumnPreserved(52, 53, 51)
+    }
+
+    @Test fun upgradeThroughDeckAndScoringMigrationsPreservesAllPreviousTables() {
+        assertEveryColumnPreserved(51, 53, 49)
+    }
+
+    private fun assertEveryColumnPreserved(from: Int, to: Int, tableCount: Int) {
+        val before = helper.createDatabase(TEST_DB, from)
         val tables = before.query(
             "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' " +
                 "AND name NOT IN ('room_master_table', 'android_metadata') ORDER BY name"
         ).use { cursor -> buildList { while (cursor.moveToNext()) add(cursor.getString(0)) } }
-        assertEquals(42, tables.size)
+        assertEquals(tableCount, tables.size)
 
         // Seed every table, including Chronicle/media, rewards, plans, and the ongoing Flow.
         // Use matching keys and defer FK checks until all referenced records exist.
@@ -91,7 +103,7 @@ class SkillzMigrationTest {
         }
         before.close()
 
-        val after = helper.runMigrationsAndValidate(TEST_DB, 42, true, SkillzDatabaseMigrations.MIGRATION_41_42)
+        val after = helper.runMigrationsAndValidate(TEST_DB, to, true, *SkillzDatabaseMigrations.ALL_MIGRATIONS)
         snapshots.forEach { (table, snapshot) ->
             val (columns, values) = snapshot
             after.query("SELECT ${columns.joinToString { "`$it`" }} FROM `$table`").use { cursor ->
@@ -433,7 +445,7 @@ class SkillzMigrationTest {
                 }
                 close()
             }
-            helper.runMigrationsAndValidate(name, 49, true, *SkillzDatabaseMigrations.ALL_MIGRATIONS).use { db ->
+            helper.runMigrationsAndValidate(name, 53, true, *SkillzDatabaseMigrations.ALL_MIGRATIONS).use { db ->
                 assertTrue(db.tableExists("green_specimen"))
                 if (version <= 12) db.query("SELECT name, createdAt FROM tags WHERE id=1").use {
                     assertTrue("Legacy journey missing for v$version", it.moveToFirst())

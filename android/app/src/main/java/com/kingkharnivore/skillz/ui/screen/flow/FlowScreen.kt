@@ -274,7 +274,7 @@ fun FlowScreen(
         confirmButton = { TextButton(onClick = viewModel::dismissReminderUnavailable) { Text(stringResource(R.string.common_done)) } }
     )
 
-    LaunchedEffect(reward) {
+    LaunchedEffect(reward?.sessionId, reward?.isArcOnlySummary) {
         if (reward != null) showPointsDialog = true
     }
 
@@ -820,19 +820,13 @@ fun FlowScreen(
 
     if (showPointsDialog && reward != null && pendingPlanCompletion == null && pendingRepeatedFlow == null && !isSaving) {
         val r = reward!!
-        var showArcSummary by remember(r) { mutableStateOf(r.isArcOnlySummary) }
+        var showArcSummary by remember(r.sessionId, r.isArcOnlySummary) { mutableStateOf(r.isArcOnlySummary) }
 
         AlertDialog(
             onDismissRequest = {},
-            title = {
-                Text(
-                    when {
-                        showArcSummary && r.arcSummary != null -> stringResource(R.string.flow_screen_arc_reward)
-                        r.isSoftSession -> stringResource(R.string.flow_screen_soft_flow_recorded)
-                        else -> stringResource(R.string.flow_screen_you_did_it)
-                    }
-                )
-            },
+            title = if (showArcSummary || r.isSoftSession) ({
+                Text(stringResource(if (showArcSummary) R.string.flow_screen_arc_reward else R.string.flow_screen_soft_flow_recorded))
+            }) else null,
             text = {
                 Box(
                     modifier = Modifier

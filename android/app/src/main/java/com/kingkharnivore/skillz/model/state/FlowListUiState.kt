@@ -22,7 +22,9 @@ data class FlowListUiState(
     val period: StoryPeriod = StoryPeriod.DAY,
     val anchorDayStartMs: Long = 0L,
     val currentScore: Long = 0,
+    /** Historical time-inclusive Surge statistic and its separately credited increment. */
     val currentSurgeScore: Long = 0,
+    val currentSurgeBonus: Long = 0,
     val topJourneysLast7d: List<Journey7dStatUiModel> = emptyList(),
     val firstSessionStartMs: Long? = null,
     val isCurrentPeriod: Boolean = true,

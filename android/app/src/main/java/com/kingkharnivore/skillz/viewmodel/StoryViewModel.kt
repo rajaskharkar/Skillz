@@ -35,6 +35,7 @@ import com.kingkharnivore.skillz.utils.time.StorySessionWindow
 import com.kingkharnivore.skillz.utils.user.UserPrefs
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -153,7 +154,10 @@ class StoryViewModel @Inject constructor(
     private var chronicleTextsFlowCache: Map<Long, List<String>> = emptyMap()
     private var chronicleTextsPulseCache: Map<Long, List<String>> = emptyMap()
 
-    private val sessionsFlow: Flow<List<SessionEntity>> = sessionRepository.getAllSessions()
+    private val sessionsFlow = sessionRepository.getAllSessions()
+    private val awardedSurges = flowHealthRepository.observeAwardedSurges().map { rows ->
+        rows.associate { it.sessionId to it.surgeBonusPoints }
+    }
     private val healthSnapshotsFlow: Flow<List<FlowHealthSnapshotEntity>> =
         flowHealthRepository.observeSnapshots()
     private val pulsesFlow: Flow<List<PulseEntity>> = pulseRepository.getAllPulses()
@@ -469,7 +473,8 @@ class StoryViewModel @Inject constructor(
                 appLanguageTagFlow,
                 arcMetadataFlow,
                 chroniclePreviewsFlow,
-                analyticsRepository.observe()
+                analyticsRepository.observe(),
+                awardedSurges
             ) { arr: Array<Any?> ->
                 val chronicleTexts = (arr[13] as List<com.kingkharnivore.skillz.data.model.dao.ChronicleSummary>)
                     .associate { (it.ownerType + "/" + it.ownerKey) to listOfNotNull(it.excerpt) }
@@ -483,6 +488,7 @@ class StoryViewModel @Inject constructor(
                             ?: session.description
                     )
                 }
+                val surgeBonuses = arr[15] as Map<Long, Int>
                 val healthSnapshots = arr[1] as List<FlowHealthSnapshotEntity>
                 val pulses = (arr[2] as List<PulseEntity>).map { pulse ->
                     pulse.copy(
@@ -569,6 +575,7 @@ class StoryViewModel @Inject constructor(
                     visiblePulsesInWindow = visiblePulses,
                     tags = tags,
                     healthSnapshots = healthSnapshots,
+                    surgeBonuses = surgeBonuses,
                     journeyColors = journeyColors,
                     selectedTagIds = effectiveSelectedTagIds,
                     arcMetadata = arcMetadata
@@ -633,7 +640,7 @@ class StoryViewModel @Inject constructor(
                             .filter { it.tagId == viewTagId }
                             .sortedByDescending { it.createdAt }
                             .toList()
-                            .toUiModels(tags, journeyColors, healthSnapshots)
+                            .toUiModels(tags, journeyColors, healthSnapshots, surgeBonuses)
                     } else {
                         emptyList()
                     }
@@ -653,12 +660,13 @@ class StoryViewModel @Inject constructor(
 
                 val totalDurationMs = visibleSessions.sumOf { it.durationMs }
                 val totalScore = visibleSessions.sumOf { it.scyraPoints.toLong() }
-                val currentSurgeScore = visibleSessions.sumOf { it.surgePoints.toLong() }
+                val visibleFlows = visibleSessions.toUiModels(tags, journeyColors, healthSnapshots, surgeBonuses)
+                val currentSurgeScore = visibleFlows.sumOf { it.compositeSurgePoints.toLong() }
 
                 FlowListUiState(
                     isLoading = false,
                     lifetimeStats = arr[14] as com.kingkharnivore.skillz.domain.analytics.LifetimeStats,
-                    sessions = visibleSessions.toUiModels(tags, journeyColors, healthSnapshots),
+                    sessions = visibleFlows,
                     pulses = visiblePulses.toUiModels(tags),
                     chronicleItems = chronicleItems,
                     tags = visibleTags.toUiModels(),
@@ -670,6 +678,7 @@ class StoryViewModel @Inject constructor(
                     anchorDayStartMs = normalizedAnchor,
                     currentScore = totalScore,
                     currentSurgeScore = currentSurgeScore,
+                    currentSurgeBonus = visibleFlows.sumOf { it.surgePoints.toLong() },
                     topJourneysLast7d = topJourneysLast7d,
                     firstSessionStartMs = firstRecordedAtMs,
                     isCurrentPeriod = isCurrentPeriod,
@@ -761,7 +770,8 @@ class StoryViewModel @Inject constructor(
     private fun List<SessionEntity>.toUiModels(
         tags: List<TagEntity>,
         journeyColors: Map<Long, Color>,
-        healthSnapshots: List<FlowHealthSnapshotEntity> = emptyList()
+        healthSnapshots: List<FlowHealthSnapshotEntity>,
+        surgeBonuses: Map<Long, Int>
     ): List<FlowListItemUiModel> {
         val tagNameById = tags.associate { it.id to it.name }
         val healthBySessionId = healthSnapshots.associateBy { it.sessionId }
@@ -782,7 +792,9 @@ class StoryViewModel @Inject constructor(
                 isSoftMode = session.isSoftMode,
                 mode = session.mode,
                 isSurge = session.surgePlannedMs != null,
-                surgePoints = session.surgePoints,
+                // A calendar projection zeros the composite outside the completion window.
+                surgePoints = if (session.surgePoints > 0) surgeBonuses[session.id] ?: 0 else 0,
+                compositeSurgePoints = session.surgePoints,
                 arcId = session.arcId,
                 arcIndex = session.arcIndex,
                 arcMultiplierUsed = session.arcMultiplierUsed,
@@ -825,11 +837,12 @@ class StoryViewModel @Inject constructor(
         visiblePulsesInWindow: List<PulseEntity>,
         tags: List<TagEntity>,
         healthSnapshots: List<FlowHealthSnapshotEntity>,
+        surgeBonuses: Map<Long, Int>,
         journeyColors: Map<Long, Color>,
         selectedTagIds: Set<Long>,
         arcMetadata: Map<Long, ArcMetadata>
     ): List<ChronicleUiModel> {
-        val visibleFlowUi = visibleSessionsInWindow.toUiModels(tags, journeyColors, healthSnapshots)
+        val visibleFlowUi = visibleSessionsInWindow.toUiModels(tags, journeyColors, healthSnapshots, surgeBonuses)
         val visibleFlowUiBySessionId = visibleFlowUi.associateBy { it.sessionId }
 
         val visiblePulseUi = visiblePulsesInWindow.toUiModels(tags)

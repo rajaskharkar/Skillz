@@ -83,7 +83,7 @@ fun FlowCard(
     val context = LocalContext.current
 
     val isSoft = session.isSoftMode
-    val showSurgeStat = !isSoft && session.isSurge && session.surgePoints > 0
+    val showSurgeStat = !isSoft && showScoreUi && !calmMode && session.isSurge && session.surgePoints > 0
 
     val journeyTint = lerp(
         MaterialTheme.colorScheme.surface,
@@ -283,7 +283,7 @@ fun FlowCard(
                     horizontalAlignment = Alignment.End,
                     verticalArrangement = Arrangement.Center
                 ) {
-                    if (!calmMode && showSurgeStat) {
+                    if (showSurgeStat) {
                         val dark = isSystemInDarkTheme()
 
                         val surgeTint = lerp(
@@ -368,7 +368,15 @@ fun FlowCard(
                 )
             }
 
-            if (!isSoft && session.movementPoints > 0L) {
+            if (isExpanded && showScoreUi && !calmMode && !isSoft && session.compositeSurgePoints > 0) {
+                Text(
+                    text = stringResource(R.string.reward_recorded_surge, session.compositeSurgePoints),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = labelColor
+                )
+            }
+
+            if (!isSoft && showScoreUi && !calmMode && session.movementPoints > 0L) {
                 Spacer(modifier = Modifier.height(6.dp))
                 FlowCardMovementLine(
                     steps = session.movementSteps,

@@ -1,0 +1,37 @@
+<resources>
+    <string name="reward_power_complete">पावर फ्लो पूर्ण झाला.</string>
+    <string name="reward_power_intention">अडथळ्यावर मात करून तुम्ही पुढे गेलात.</string>
+    <string name="reward_surge_intention">तुम्ही तुमच्या संकल्पाशी प्रामाणिक राहिलात.</string>
+    <string name="reward_points_label">Scyra गुण</string>
+    <string name="reward_credit_pending">द शेलची बक्षिसे प्रलंबित आहेत.</string>
+    <plurals name="reward_shell_pearls">
+        <item quantity="one">%1$d पर्ल द शेलमध्ये पोहोचला.</item>
+        <item quantity="other">%1$d पर्ल्स द शेलमध्ये पोहोचले.</item>
+    </plurals>
+    <string name="reward_surge_target">सर्जचे लक्ष्य · %1$s</string>
+    <string name="reward_early">%1$s आधी</string>
+    <string name="reward_overtime">लक्ष्यापेक्षा %1$s अधिक</string>
+    <string name="reward_on_target">अगदी ठरलेल्या वेळी</string>
+    <string name="reward_accuracy">%1$s · वेळेची अचूकता %2$s</string>
+    <string name="reward_base">बेस फ्लो</string>
+    <string name="reward_power_factor">पावर · %1$s×</string>
+    <string name="reward_unrounded_subtotal">आर्कपूर्वी (पूर्णांक करण्याआधी)</string>
+    <string name="reward_milestones">वेळेचे टप्पे</string>
+    <string name="reward_surge_factor">सर्ज · %1$s×</string>
+    <string name="reward_arc_factor">आर्क · %1$s×</string>
+    <string name="reward_movement">हालचाल</string>
+    <string name="reward_subtotal">आर्कपूर्वी</string>
+    <string name="reward_total">एकूण मिळालेले गुण</string>
+    <string name="reward_movement_pending">हालचालींच्या माहितीची प्रतीक्षा आहे.</string>
+    <string name="reward_show_details">हे गुण कसे मिळाले</string>
+    <string name="reward_hide_details">तपशील लपवा</string>
+    <string name="reward_surge_explanation">ठरलेल्या वेळेत पूर्ण केल्यास दिलेल्या वेळेसाठी 2× पर्यंत गुण मिळतात. तुम्ही किती आधी किंवा उशिरा थांबलात यावर वेळेची अचूकता ठरते.</string>
+    <string name="reward_arc_explanation">आर्क सर्ज आणि हालचालींसह बेरजेला गुणतो. निकाल जवळच्या पूर्ण गुणापर्यंत पूर्णांकित होतो.</string>
+    <string name="reward_power_explanation">मूळ गुण आणि वेळेचा बोनस यांच्या बेरजेला पावरचा गुणक लागू होतो. त्यानंतर सर्ज बोनस मिळाला असल्यास तो जोडला जातो.</string>
+    <string name="reward_power_arc_explanation">आर्कचा गुणक लागू केल्यावरच एकूण गुण पूर्णांकात बदलले जातात. बोनस पूर्ण गुणांमध्ये दिसतात. हालचालीचे गुण शेवटी जोडले जातात.</string>
+    <string name="reward_milestone">%1$d मिनिटांचा टप्पा</string>
+    <string name="reward_repeated">%1$d × +%2$d</string>
+    <string name="reward_steps">नोंदलेली पावले</string>
+    <string name="reward_next_arc">पुढील आर्क गुणक</string>
+    <string name="reward_recorded_surge">नोंदवलेले सर्ज गुण (वेळेसह) · %1$d</string>
+</resources>
