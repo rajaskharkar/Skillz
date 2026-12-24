@@ -31,7 +31,7 @@ class ArcContinuationLifecycle(
         store.clearActive()
     }
 
-    suspend fun resolveForFlowStart(flowStartTimeMs: Long, isSoftFlow: Boolean): ArcRuntimeState? {
+    suspend fun resolveForFlowStart(flowStartTimeMs: Long): ArcRuntimeState? {
         val resolved = ArcContinuationResolver.resolveArcForNewFlow(
             activeArc = restoreStartTime(store.loadActive()),
             recentlyEndedArc = restoreStartTime(store.loadRecentlyEnded()),
@@ -50,10 +50,10 @@ class ArcContinuationLifecycle(
             pauseStartedAtMs = null,
             startedAtMs = resolved.startedAtMs ?: flowStartTimeMs
         )
-        val started = if (isSoftFlow) freshFlow.resetMultiplierForSoftFlow() else freshFlow
-        store.saveActive(started)
+        // Only a recorded Flow changes the Arc multiplier. Reset may discard this attempt.
+        store.saveActive(freshFlow)
         store.clearRecentlyEnded()
-        return started
+        return freshFlow
     }
 }
 
@@ -71,11 +71,10 @@ class ArcFlowStartCoordinator(
     constructor(lifecycle: ArcContinuationLifecycle, currentTimeMillis: () -> Long) : this(lifecycle, { it() }, currentTimeMillis)
 
     suspend fun start(
-        isSoftFlow: Boolean,
         afterResolution: suspend (ArcRuntimeState?) -> Unit
     ): ArcFlowStart = serializeStart {
         val flowStartTimeMs = currentTimeMillis()
-        val arc = lifecycle.resolveForFlowStart(flowStartTimeMs, isSoftFlow)
+        val arc = lifecycle.resolveForFlowStart(flowStartTimeMs)
         afterResolution(arc)
         ArcFlowStart(flowStartTimeMs, arc)
     }

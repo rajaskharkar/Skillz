@@ -17,7 +17,7 @@ class ArcFlowStartCoordinatorTest {
             var now = deadline
             val store = Store(recent = arc().copy(startedAtMs = end - age))
             val coordinator = ArcFlowStartCoordinator(ArcContinuationLifecycle(store)) { now }
-            val start = coordinator.start(false) { now += 1_000L }
+            val start = coordinator.start { now += 1_000L }
             assertEquals(deadline, start.startedAtMs)
             assertEquals(42L, start.arc?.arcId)
             assertEquals(start.arc, store.active)
@@ -40,7 +40,7 @@ class ArcFlowStartCoordinatorTest {
         val store = Store(recent = arc())
         val coordinator = ArcFlowStartCoordinator(ArcContinuationLifecycle(store)) { now }
 
-        val start = coordinator.start(isSoftFlow = false) { now += 500L }
+        val start = coordinator.start { now += 500L }
 
         assertEquals(end + ArcRules.GRACE_WINDOW_MS + 1L, start.startedAtMs)
         assertNull(start.arc)
@@ -52,7 +52,7 @@ class ArcFlowStartCoordinatorTest {
         val store = Store(recent = arc())
         val coordinator = ArcFlowStartCoordinator(ArcContinuationLifecycle(store)) { now }
 
-        val start = coordinator.start(isSoftFlow = false) {
+        val start = coordinator.start {
             now += internalWorkMs
         }
 

@@ -86,6 +86,7 @@ import com.kingkharnivore.skillz.ui.screen.flow.reward.SessionRewardContent
 import com.kingkharnivore.skillz.ui.screen.flow.reward.SoftSessionRewardContent
 import com.kingkharnivore.skillz.ui.health.MovementBonusActivePill
 import com.kingkharnivore.skillz.viewmodel.FlowEndAction
+import com.kingkharnivore.skillz.viewmodel.FlowExit
 import com.kingkharnivore.skillz.viewmodel.FlowCompletionState
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.compose.material3.SnackbarHost
@@ -115,10 +116,10 @@ internal fun flowCompletionControls(isSoftMode: Boolean, isArcLinked: Boolean): 
     }
 
 internal fun shouldRecoverTerminalExit(
-    exitAfterReward: Boolean,
+    exit: FlowExit,
     hasReward: Boolean,
     reminderAccepted: Boolean = false
-): Boolean = exitAfterReward && !hasReward && !reminderAccepted
+): Boolean = exit == FlowExit.Restored && !hasReward && !reminderAccepted
 
 internal fun rewardShellEntry(exitAfterReward: Boolean): RewardShellEntry =
     if (exitAfterReward) RewardShellEntry.ConsumeTerminalExit
@@ -177,7 +178,8 @@ fun FlowScreen(
     val pendingRepeatedFlow by viewModel.pendingRepeatedFlow.collectAsStateWithLifecycle()
     val isAnsweringRepeatedFlow by viewModel.isAnsweringRepeatedFlow.collectAsStateWithLifecycle()
     val repeatedFlowError by viewModel.repeatedFlowError.collectAsStateWithLifecycle()
-    val exitAfterReward by viewModel.exitAfterReward.collectAsState()
+    val flowExit by viewModel.flowExit.collectAsState()
+    val exitAfterReward = flowExit == FlowExit.AfterReward
     val awaitingNextFlow by viewModel.awaitingNextFlowAfterContinue.collectAsState()
     val pendingArcIdeaContinuation by viewModel.pendingArcIdeaContinuation.collectAsState()
     val reminderPrompt by viewModel.reminderPrompt.collectAsState()
@@ -199,13 +201,13 @@ fun FlowScreen(
     // A restored handoff may have no reward dialog left to dismiss.
     LaunchedEffect(pendingReminderId, reminderAccepted, awaitingNextFlow, reward, pendingPlanCompletion, pendingRepeatedFlow) {
         if (reminderAccepted && awaitingNextFlow && reward == null && pendingPlanCompletion == null && pendingRepeatedFlow == null) {
-            viewModel.beginNextFlowAfterContinue()
+            viewModel.resumeRestoredReminder()
         }
     }
 
     var showSurgeDialog by remember { mutableStateOf(false) }
     var showEndDialog by remember { mutableStateOf(false) }
-    var showPointsDialog by remember { mutableStateOf(false) }
+    var arcSummarySessionId by rememberSaveable { mutableStateOf<Long?>(null) }
     var showSoftArcConfirmDialog by remember { mutableStateOf(false) }
     var pendingSoftActivity by remember { mutableStateOf<ActivityTitleSuggestion?>(null) }
     var showArcIdeaContinuationDialog by remember { mutableStateOf(false) }
@@ -274,10 +276,6 @@ fun FlowScreen(
         confirmButton = { TextButton(onClick = viewModel::dismissReminderUnavailable) { Text(stringResource(R.string.common_done)) } }
     )
 
-    LaunchedEffect(reward?.sessionId, reward?.isArcOnlySummary) {
-        if (reward != null) showPointsDialog = true
-    }
-
     if (pendingPlanCompletion != null) {
         PlanCompletionDialog(
             saving = isSaving || isAnsweringPlanCompletion,
@@ -295,13 +293,13 @@ fun FlowScreen(
     }
 
     val isRecoveringTerminalExit = pendingPlanCompletion == null && pendingRepeatedFlow == null && shouldRecoverTerminalExit(
-        exitAfterReward = exitAfterReward,
+        exit = flowExit,
         hasReward = reward != null,
         reminderAccepted = reminderAccepted
     )
     LaunchedEffect(isRecoveringTerminalExit) {
         if (isRecoveringTerminalExit) {
-            viewModel.consumeExitAfterReward(onConsumed = onDone)
+            viewModel.consumeExitAfterReward(FlowExit.Restored, onConsumed = onDone)
         }
     }
 
@@ -318,7 +316,7 @@ fun FlowScreen(
                 ) {
                     Text(error.orEmpty(), color = MaterialTheme.colorScheme.error)
                     Button(onClick = {
-                        viewModel.consumeExitAfterReward(onConsumed = onDone)
+                        viewModel.consumeExitAfterReward(FlowExit.Restored, onConsumed = onDone)
                     }) {
                         Text(stringResource(R.string.achievement_backfill_retry_action))
                     }
@@ -521,9 +519,10 @@ fun FlowScreen(
                     Spacer(Modifier.height(10.dp))
                 }
 
-                if (uiState.isInArc && uiState.arcMultiplier != null) {
+                val displayedMultiplier = uiState.displayedArcMultiplier
+                if (uiState.isInArc && displayedMultiplier != null) {
                     ArcPill(
-                        arcMultiplier = uiState.arcMultiplier!!,
+                        arcMultiplier = displayedMultiplier,
                         arcNextIndex = uiState.arcNextIndex,
                         isPending = uiState.arcIsPending,
                         graceRemainingMs = uiState.arcGraceRemainingMs,
@@ -782,7 +781,7 @@ fun FlowScreen(
                         val activity = pendingSoftActivity
                         pendingSoftActivity = null
                         if (activity != null) viewModel.onActivityTitleSelected(activity)
-                        else viewModel.setSoftModeAndResetArcMultiplier()
+                        else viewModel.setSoftMode(true)
                     }
                 ) { Text(stringResource(R.string.flow_screen_enter_soft)) }
             },
@@ -818,9 +817,12 @@ fun FlowScreen(
         )
     }
 
-    if (showPointsDialog && reward != null && pendingPlanCompletion == null && pendingRepeatedFlow == null && !isSaving) {
+    if (reward != null && !showArcIdeaContinuationDialog &&
+        pendingPlanCompletion == null && pendingRepeatedFlow == null && !isSaving) {
         val r = reward!!
-        var showArcSummary by remember(r.sessionId, r.isArcOnlySummary) { mutableStateOf(r.isArcOnlySummary) }
+        // A resumed Arc reuses its Arc ID, but each completed Flow has its own reward sequence.
+        val showArcSummary = r.isArcOnlySummary || (r.sessionId != null && arcSummarySessionId == r.sessionId)
+        val hasNextReward = r.arcSummary != null && !showArcSummary
 
         AlertDialog(
             onDismissRequest = {},
@@ -860,12 +862,10 @@ fun FlowScreen(
             confirmButton = {
                 TextButton(
                     onClick = {
-                        if (r.arcSummary != null && !showArcSummary && !r.isArcOnlySummary) {
-                            showArcSummary = true
+                        if (hasNextReward) {
+                            arcSummarySessionId = r.sessionId
                         } else {
                             if (awaitingNextFlow) {
-                                // Keep the queued handoff retryable until its new draft is durable.
-                                showPointsDialog = flowQueue.nextId != null
                                 if (pendingArcIdeaContinuation != null) {
                                     showArcIdeaContinuationDialog = true
                                 } else {
@@ -873,40 +873,31 @@ fun FlowScreen(
                                 }
                             } else if (exitAfterReward) {
                                 viewModel.consumeExitAfterReward {
-                                    showPointsDialog = false
                                     viewModel.clearLastReward()
                                     onDone()
                                 }
                             } else {
-                                showPointsDialog = false
                                 viewModel.clearLastReward()
                             }
                         }
                     }
                 ) {
-                    val label = when {
-                        r.isArcOnlySummary -> stringResource(R.string.common_done)
-                        r.arcSummary != null && !showArcSummary -> stringResource(R.string.common_next)
-                        else -> stringResource(R.string.common_done)
-                    }
-                    Text(label)
+                    Text(stringResource(if (hasNextReward) R.string.common_next else R.string.common_done))
                 }
             },
             dismissButton = {
-                if (r.hasShellReward() && !reminderAccepted) {
+                if (!hasNextReward && r.hasShellReward() && !reminderAccepted) {
                     TextButton(
                         onClick = {
                             if (rewardShellEntry(exitAfterReward) ==
                                 RewardShellEntry.ConsumeTerminalExit
                             ) {
                                 viewModel.consumeExitAfterReward {
-                                    showPointsDialog = false
                                     viewModel.clearLastReward()
                                     onOpenShell(shellNavigationMode(RewardShellEntry.ConsumeTerminalExit))
                                 }
                             } else {
                                 viewModel.prepareContinuationAndEnterShell {
-                                    showPointsDialog = false
                                     onOpenShell(shellNavigationMode(RewardShellEntry.PreserveContinuation))
                                 }
                             }

@@ -680,7 +680,7 @@
     <string name="flow_screen_complete_arc">आर्क पूरा करें</string>
     <string name="flow_screen_complete_flow">फ़्लो पूरा करें</string>
     <string name="flow_screen_soft_confirm_title">सॉफ्ट में जाएँ?</string>
-    <string name="flow_screen_soft_confirm_body">सॉफ्ट मोड में जाने पर आपका आर्क गुणक रीसेट हो जाएगा।</string>
+    <string name="flow_screen_soft_confirm_body">सॉफ्ट फ़्लो सेव करने पर आपका आर्क गुणक 1.0× हो जाएगा। अपना गुणक बनाए रखने के लिए सेव करने से पहले टाइमर रीसेट करें।</string>
     <string name="flow_screen_enter_soft">सॉफ्ट में जाएँ</string>
     <string name="flow_screen_stay_in_flow">गुणक बनाए रखें</string>
     <string name="flow_screen_current_flow_value">वर्तमान फ़्लो: %1$s</string>

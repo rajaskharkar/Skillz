@@ -99,7 +99,7 @@ class ArcContinuationResolverTest {
     @Test
     fun `Soft Flow resets only multiplier and remains in same Arc progression`() {
         val original = resolve(arc(), end + 2 * 60_000L)!!
-        val completedSoft = original.resetMultiplierForSoftFlow().afterCompletedSoftFlow(end + 3 * 60_000L)
+        val completedSoft = original.afterCompletedSoftFlow(end + 3 * 60_000L)
 
         assertEquals(original.arcId, completedSoft.arcId)
         assertEquals(ArcRuntimeState.BASE_MULTIPLIER, completedSoft.multiplier, 0.0)

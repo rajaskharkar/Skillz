@@ -33,9 +33,6 @@ data class ArcRuntimeState(
         )
     }
 
-    /** Resets reward momentum without changing any Arc-continuity state. */
-    fun resetMultiplierForSoftFlow(): ArcRuntimeState = copy(multiplier = BASE_MULTIPLIER)
-
     /** Records a completed Soft Flow as the next session in this same Arc. */
     fun afterCompletedSoftFlow(sessionEndTimeMs: Long): ArcRuntimeState = copy(
         isPending = sessionCountInArc + 1 < 2,

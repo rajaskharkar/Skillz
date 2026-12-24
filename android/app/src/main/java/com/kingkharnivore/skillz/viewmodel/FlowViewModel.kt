@@ -79,6 +79,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
@@ -99,6 +100,9 @@ enum class FlowEndAction {
     CONTINUE_ARC,
     COMPLETE_ARC
 }
+
+// Only process restoration can skip a reward that is no longer available.
+internal enum class FlowExit { None, AfterReward, Restored }
 
 sealed interface FlowCompletionState {
     data object Idle : FlowCompletionState
@@ -273,7 +277,7 @@ class FlowViewModel @Inject constructor(
                         queueCompletionQuestions(completed, continueArc = true)
                         _completionState.value = FlowCompletionState.Completed(completed)
                         _awaitingNextFlowAfterContinue.value = true
-                        _exitAfterReward.value = false
+                        _flowExit.value = FlowExit.None
                     } else if (completed == null && !_isSaving.value) {
                         showReminderPrompt(targetId)
                     }
@@ -397,7 +401,7 @@ class FlowViewModel @Inject constructor(
         )
         try {
             syncArcUi()
-            if (plan.mode == FlowMode.SOFT) enterSoftModePreservingArc(persistSnapshotIfAlreadyApplied = true)
+            if (plan.mode == FlowMode.SOFT) enterSoftModePreservingArc()
             else saveOngoingNow()
         } catch (e: Exception) {
             _uiState.value = previousState
@@ -411,7 +415,7 @@ class FlowViewModel @Inject constructor(
         _pendingArcIdeaContinuation.value = null
         _lastReward.value = null
         _awaitingNextFlowAfterContinue.value = false
-        _exitAfterReward.value = false
+        _flowExit.value = FlowExit.None
         if (_queue.value != FlowQueue()) {
             // The reminder can replace an idle draft before its first Arc exists.
             val previous = _queue.value.afterEdit(previousInstance, _uiState.value)
@@ -515,6 +519,9 @@ class FlowViewModel @Inject constructor(
                 shellGrantedFindIds = receipt?.grantedFindIds ?: initial.shellGrantedFindIds,
                 shellDiscoveryIds = receipt?.discoveryIds ?: initial.shellDiscoveryIds,
                 shellBadgeIds = receipt?.badgeIds ?: initial.shellBadgeIds)
+        }.onStart {
+            // The saved session and Arc summary are ready before Room emits its first update.
+            emit(initial)
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
@@ -552,13 +559,13 @@ class FlowViewModel @Inject constructor(
 
         if (reminderRequest.accepted.value) {
             _completionState.value = FlowCompletionState.Completed(sessionId)
-            _exitAfterReward.value = false
+            _flowExit.value = FlowExit.None
             _awaitingNextFlowAfterContinue.value = true
             return
         }
         if (!continueArc || session == null) {
             _completionState.value = FlowCompletionState.Completed(sessionId)
-            _exitAfterReward.value = true
+            _flowExit.value = FlowExit.Restored
             syncArcUi()
             return
         }
@@ -742,16 +749,16 @@ class FlowViewModel @Inject constructor(
 
     private var arcState: ArcRuntimeState? = null
 
-    private val _exitAfterReward = MutableStateFlow(false)
-    val exitAfterReward: StateFlow<Boolean> = _exitAfterReward.asStateFlow()
+    private val _flowExit = MutableStateFlow(FlowExit.None)
+    internal val flowExit = _flowExit.asStateFlow()
     private var isConsumingExitAfterReward = false
     private var isPreparingShellContinuation = false
     private var hasPreparedShellContinuation = false
 
     private var arcCountdownJob: Job? = null
 
-    fun consumeExitAfterReward(onConsumed: () -> Unit) {
-        if (!_exitAfterReward.value || isConsumingExitAfterReward) return
+    internal fun consumeExitAfterReward(expected: FlowExit = FlowExit.AfterReward, onConsumed: () -> Unit) {
+        if (expected == FlowExit.None || _flowExit.value != expected || isConsumingExitAfterReward) return
         isConsumingExitAfterReward = true
 
         viewModelScope.launch {
@@ -759,7 +766,7 @@ class FlowViewModel @Inject constructor(
                 // Navigation may destroy this ViewModel, so the durable terminal marker
                 // must be removed before invoking the navigation callback.
                 arcPrefs.clearPlannedFlowHandoff()
-                _exitAfterReward.value = false
+                _flowExit.value = FlowExit.None
                 onConsumed()
             } catch (e: Exception) {
                 _error.value = e.message ?: "Failed to finish Flow"
@@ -773,7 +780,7 @@ class FlowViewModel @Inject constructor(
 
     fun setPowerMode() {
         if (isModeLocked()) return
-        _uiState.update { it.copy(mode = FlowMode.POWER) }
+        _uiState.update { it.withMode(FlowMode.POWER) }
         saveOngoing()
     }
 
@@ -785,34 +792,13 @@ class FlowViewModel @Inject constructor(
             return
         }
 
-        _uiState.update { current ->
-            current.copy(
-                mode = FlowMode.FLOW
-            )
-        }
+        _uiState.update { it.withMode(FlowMode.FLOW) }
         saveOngoing()
     }
 
-    fun setSoftModeAndResetArcMultiplier() {
-        if (isModeLocked()) return
-
-        viewModelScope.launch { enterSoftModePreservingArc() }
-    }
-
     /** The single entry point for manual, restored, prefilled, and planned Soft Flows. */
-    private suspend fun enterSoftModePreservingArc(
-        persistSnapshotIfAlreadyApplied: Boolean = false
-    ) {
-        val alreadyApplied = _uiState.value.isSoftMode &&
-                (arcState == null || arcState?.multiplier == ArcRuntimeState.BASE_MULTIPLIER)
-        if (alreadyApplied) {
-            if (persistSnapshotIfAlreadyApplied) saveOngoingNow()
-            return
-        }
-
-        _uiState.update { current ->
-            current.copy(mode = FlowMode.SOFT, isSurgeOn = false, surgePlannedMs = null)
-        }
+    private suspend fun enterSoftModePreservingArc() {
+        _uiState.update { it.withMode(FlowMode.SOFT) }
         syncArcUi()
 
         saveOngoingNow()
@@ -967,7 +953,7 @@ class FlowViewModel @Inject constructor(
                     calmMode = _uiState.value.calmMode
                 )
                 syncArcUi()
-                _exitAfterReward.value = true
+                _flowExit.value = FlowExit.Restored
                 return@launch
             }
 
@@ -1070,7 +1056,7 @@ class FlowViewModel @Inject constructor(
             }
 
             savedStateHandle["flowLaunchOverridesApplied"] = true
-            if (_uiState.value.isSoftMode) enterSoftModePreservingArc(persistSnapshotIfAlreadyApplied = true)
+            if (_uiState.value.isSoftMode) enterSoftModePreservingArc()
             expirePausedArcIfNeeded(System.currentTimeMillis())
             syncArcUi()
         }.invokeOnCompletion { failure ->
@@ -1178,7 +1164,7 @@ class FlowViewModel @Inject constructor(
         val current = suggestedActivities.value.firstOrNull { it.key == activity.key } ?: return
         applyCurrentEdit(_uiState.value.withActivityTitle(current))
         viewModelScope.launch {
-            if (_uiState.value.isSoftMode) enterSoftModePreservingArc(persistSnapshotIfAlreadyApplied = true)
+            if (_uiState.value.isSoftMode) enterSoftModePreservingArc()
             else saveOngoingNow()
         }
     }
@@ -1281,7 +1267,7 @@ class FlowViewModel @Inject constructor(
                 // any suspending persistence or health work can cross the boundary.
                 arcCountdownJob?.cancel()
                 arcCountdownJob = null
-                val start = arcFlowStartCoordinator.start(_uiState.value.isSoftMode) { resolvedArc ->
+                val start = arcFlowStartCoordinator.start { resolvedArc ->
                     val resumedRecentlyEndedArc = arcState == null && resolvedArc != null
                     if (arcState != null && arcState?.arcId != resolvedArc?.arcId) updateQueue(FlowQueue())
                     arcState = resolvedArc
@@ -1366,11 +1352,12 @@ class FlowViewModel @Inject constructor(
             }
 
             if (summary != null) {
-                _lastReward.value = FlowRewardUiModel(
+                // A late expiry query must not replace an unacknowledged Flow reward.
+                val published = _lastReward.compareAndSet(null, FlowRewardUiModel(
                     arcSummary = summary,
                     isArcOnlySummary = true
-                )
-                if (summary.landRewardsPending) observeFinalLandSummary(arcId)
+                ))
+                if (published && summary.landRewardsPending) observeFinalLandSummary(arcId)
             }
         }
     }
@@ -1429,6 +1416,8 @@ class FlowViewModel @Inject constructor(
                     return@launch
                 }
 
+                // Keep the original deadline, but defer the expiry dialog until rewards are dismissed.
+                if (_isSaving.value || _lastReward.value != null) continue
                 val running = _uiState.value.stopwatch.isRunning
                 val now = System.currentTimeMillis()
 
@@ -1484,6 +1473,7 @@ class FlowViewModel @Inject constructor(
         activeIntervalStartMs = null
         _uiState.update { it.withResetStopwatch() }
         stopTicker()
+        syncArcUi()
         saveOngoing()
     }
 
@@ -1649,6 +1639,12 @@ class FlowViewModel @Inject constructor(
         return true
     }
 
+    internal fun resumeRestoredReminder() {
+        // The UI's observed reward may still be loading when it sees the continuation flag.
+        if (!reminderRequest.accepted.value || _isSaving.value || _lastReward.value != null) return
+        beginNextFlowAfterContinue()
+    }
+
     fun beginNextFlowAfterContinue() {
         if (_pendingArcIdeaContinuation.value != null) return
         beginNextFlowAfterContinueInternal(continuationOrigin = null)
@@ -1783,7 +1779,7 @@ class FlowViewModel @Inject constructor(
 
     fun onEndFlowClicked(action: FlowEndAction, queuedId: String? = null) {
         if (queuedId != null && _queue.value.items.none { it.id == queuedId }) return
-        if (_isSaving.value || _completionState.value is FlowCompletionState.Completed ||
+        if (_isSaving.value || _lastReward.value != null || _completionState.value is FlowCompletionState.Completed ||
             pendingRepeatedFlow.value != null || pendingPlanCompletion.value != null) return
         // Reserve completion before the first suspend (including Arc expiry reads).
         _isSaving.value = true
@@ -2056,7 +2052,7 @@ class FlowViewModel @Inject constructor(
 
                     _lastReward.value = baseReward.copy(arcSummary = summary)
                     if (summary?.landRewardsPending == true && arcId != null) observeFinalLandSummary(arcId)
-                    _exitAfterReward.value = true
+                    _flowExit.value = FlowExit.AfterReward
                     _awaitingNextFlowAfterContinue.value = false
 
                     arcState?.let { completedArc ->
@@ -2103,7 +2099,7 @@ class FlowViewModel @Inject constructor(
                     if (endMode == FlowEndAction.CONTINUE_ARC) stageQueueContinuation(queuedId)
                     else clearQueueAfterCompletion()
                     val hasNext = reminderRequest.accepted.value || _queue.value.nextId != null
-                    _exitAfterReward.value = !hasNext
+                    _flowExit.value = if (hasNext) FlowExit.None else FlowExit.AfterReward
                     _awaitingNextFlowAfterContinue.value = hasNext
 
                     if (!state.isSoftMode && arcState != null) {
@@ -2155,7 +2151,7 @@ class FlowViewModel @Inject constructor(
 
                     _lastReward.value = baseReward
                     _awaitingNextFlowAfterContinue.value = true
-                    _exitAfterReward.value = false
+                    _flowExit.value = FlowExit.None
                     stageQueueContinuation(queuedId)
                     queueArcIdeaContinuationPromptIfNeeded(insertedId, state)
 
@@ -2294,7 +2290,7 @@ class FlowViewModel @Inject constructor(
         }
 
         if (nextStep.isSoftModeSnapshot) {
-            enterSoftModePreservingArc(persistSnapshotIfAlreadyApplied = true)
+            enterSoftModePreservingArc()
         } else {
             saveOngoingNow()
         }

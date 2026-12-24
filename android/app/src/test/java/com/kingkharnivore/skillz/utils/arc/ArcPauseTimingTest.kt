@@ -7,10 +7,16 @@ import androidx.datastore.preferences.core.preferencesOf
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import com.kingkharnivore.skillz.data.model.entity.OngoingSessionEntity
+import com.kingkharnivore.skillz.model.FlowMode
+import com.kingkharnivore.skillz.model.state.flow.FlowUiState
+import com.kingkharnivore.skillz.model.state.flow.StopwatchState
+import com.kingkharnivore.skillz.model.state.flow.withResetStopwatch
 import com.kingkharnivore.skillz.ui.model.ArcRuntimeState
+import com.kingkharnivore.skillz.viewmodel.completedScore
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Test
 
@@ -32,12 +38,51 @@ class ArcPauseTimingTest {
             assertEquals(first, restored)
             assertEquals(minutes * minute, ArcContinuationResolver.remainingMs(restored, pauseStart))
             val started = ArcContinuationLifecycle(ArcPrefs(store))
-                .resolveForFlowStart(pauseStart + minutes * minute, false)!!
+                .resolveForFlowStart(pauseStart + minutes * minute)!!
             assertEquals(42L, started.arcId)
             assertEquals(1, started.sessionCountInArc)
             assertEquals(first.startedAtMs, started.startedAtMs)
             assertEquals(started, ArcPrefs(store).loadActive())
             assertNull(ArcPrefs(store).loadRecentlyEnded())
+        }
+    }
+
+    @Test fun resettingSoftFlowsAfterThirtySecondsPreservesRecordedMultiplierAcrossRestarts() = runBlocking {
+        val recorded = arc.copy(multiplier = 1.8, pauseUsedMs = 0, pauseStartedAtMs = null)
+        for (recent in listOf(false, true)) {
+            val store = MemoryPreferences()
+            val prefs = ArcPrefs(store)
+            if (recent) prefs.saveRecentlyEnded(recorded, recorded.lastSessionEndTimeMs)
+            else prefs.saveActive(recorded)
+
+            var now = recorded.lastSessionEndTimeMs + 10_000L
+            repeat(2) {
+                val started = ArcContinuationLifecycle(prefs).resolveForFlowStart(now)!!
+                now += 30_000L
+                prefs.saveActive(ArcPauseTiming.beginPause(started, now))
+                val snapshot = ongoing().copy(
+                    mode = FlowMode.SOFT, accumulatedBeforeStartMs = 30_000L,
+                    activeIntervalJson = "${now - 30_000L}-$now",
+                    arcChainBase = started.multiplier, arcLastSessionEndTimeMs = recorded.lastSessionEndTimeMs
+                )
+                val restored = ArcPauseTiming.restore(ArcPrefs(store).loadActive(), snapshot)!!
+                assertEquals(1.8, restored.multiplier, 0.0)
+                assertEquals(1.8, ArcPauseTiming.restore(null, snapshot)!!.multiplier, 0.0)
+                val soft = FlowUiState(
+                    mode = snapshot.mode, isInArc = true, arcMultiplier = restored.multiplier,
+                    stopwatch = StopwatchState(elapsedMs = snapshot.accumulatedBeforeStartMs)
+                )
+                assertEquals(1.0, soft.displayedArcMultiplier!!, 0.0)
+                assertEquals(1.0, soft.completedScore(restored, 0).reward.arcMultiplier, 0.0)
+                val reset = soft.withResetStopwatch()
+                assertFalse(reset.isModeLocked)
+                assertEquals(1.8, reset.withMode(FlowMode.FLOW).displayedArcMultiplier!!, 0.0)
+            }
+
+            val next = ArcContinuationLifecycle(ArcPrefs(store)).resolveForFlowStart(now)!!
+            assertEquals(recorded, next)
+            val regular = FlowUiState(stopwatch = StopwatchState(elapsedMs = 5 * minute))
+            assertEquals(1.8, regular.completedScore(next, 0).reward.arcMultiplier, 0.0)
         }
     }
 
