@@ -12,6 +12,7 @@ import com.kingkharnivore.skillz.data.model.SkillzDatabase
 import com.kingkharnivore.skillz.data.model.entity.*
 import com.kingkharnivore.skillz.domain.reminders.reminderLaunchIntent
 import com.kingkharnivore.skillz.model.FlowMode
+import com.kingkharnivore.skillz.ui.model.ArcRuntimeState
 import com.kingkharnivore.skillz.utils.arc.ArcPrefs
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -115,6 +116,116 @@ class ReminderFlowNavigationTest {
         assertEquals(sourceId, ongoing()!!.flowInstanceId)
         assertEquals(60_000L, ongoing()!!.accumulatedBeforeStartMs)
         assertNull(runBlocking { db.sessionDao().findCreatedSession(sourceId) })
+    }
+
+    @Test fun completingKeptArcShowsFlowThenArcRewardBeforeLeaving() {
+        seedFlow()
+        val now = System.currentTimeMillis()
+        val arc = ArcRuntimeState.afterFirstFlow(now, now - 120_000L, now - 60_000L, false)
+        generatedArcId = arc.arcId
+        val draft = ongoing()!!
+        runBlocking {
+            prefs.save(arc)
+            db.ongoingSessionDao().upsert(draft.copy(
+                arcId = arc.arcId, arcSessionCountInArc = arc.sessionCountInArc,
+                arcLastSessionEndTimeMs = arc.lastSessionEndTimeMs, arcChainBase = arc.multiplier,
+                activeIntervalJson = "${arc.lastSessionEndTimeMs}-$now"
+            ))
+        }
+        launch()
+        awaitText("Keep current flow")
+        compose.onNodeWithText("Keep current flow").performClick()
+        awaitText("Complete Arc")
+        compose.onNodeWithText("Complete Arc").performScrollTo().performClick()
+        awaitText("Next")
+        assertNotNull(runBlocking { db.sessionDao().findCreatedSession(sourceId) })
+        compose.onNodeWithText("Arc Reward").assertDoesNotExist()
+        compose.onNodeWithText("Next").performClick()
+        awaitText("Arc Reward")
+        compose.onNodeWithText("Done").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Arc Reward").fetchSemanticsNodes().isEmpty() }
+    }
+
+    private fun startKeptFlow() {
+        seedFlow()
+        launch()
+        awaitText("Keep current flow")
+        compose.onNodeWithText("Keep current flow").performClick()
+    }
+
+    private fun openFlowFromHome() {
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithContentDescription("Start Flow").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithContentDescription("Start Flow").performClick()
+        awaitText("Enter Flow")
+        compose.onNodeWithContentDescription("Select journey Reminder test journey").performClick()
+    }
+
+    private fun runNextFlow(title: String, arcId: Long) {
+        awaitText("Enter Flow")
+        compose.onNodeWithContentDescription("Flow title.", substring = true).performTextReplacement(title)
+        compose.onNodeWithText("Enter Flow").performScrollTo().performClick()
+        compose.waitUntil(10_000) { ongoing()?.baseStartTimeMs?.let { System.currentTimeMillis() - it > 1500 } == true }
+        val running = ongoing()!!
+        generatedFlowIds += running.flowInstanceId
+        assertEquals(arcId, running.arcId)
+        compose.onNodeWithText("Exit Flow").performScrollTo().performClick()
+    }
+
+    private fun finishWithRewards(action: String, recreateOnArcReward: Boolean = false) {
+        awaitText(action)
+        compose.onNodeWithText(action).performScrollTo().performClick()
+        awaitText("Flow completed.")
+        compose.onNodeWithText("Arc Reward").assertDoesNotExist()
+        if (action == "Complete Arc") {
+            compose.onNodeWithText("Enter The Shell").assertDoesNotExist()
+            compose.onNodeWithText("Next").performClick()
+            awaitText("Arc Reward")
+            if (recreateOnArcReward) {
+                scenario!!.recreate()
+                awaitText("Arc Reward")
+                compose.onNodeWithText("Next").assertDoesNotExist()
+            }
+        } else {
+            compose.onNodeWithText("Next").assertDoesNotExist()
+        }
+        compose.onNodeWithText("Done").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodes(isDialog()).fetchSemanticsNodes().isEmpty() }
+    }
+
+    @Test fun completeFlowThenResumeAndCompleteSameArcTwiceShowsEachReward() {
+        startKeptFlow()
+        finishWithRewards("Complete Flow")
+        val id = runBlocking { prefs.loadRecentlyEnded() }!!.arcId
+        generatedArcId = id
+        repeat(2) { index ->
+            openFlowFromHome()
+            runNextFlow("Resumed session $index", id)
+            finishWithRewards("Complete Arc", recreateOnArcReward = index == 1)
+            val completed = runBlocking { prefs.loadRecentlyEnded() }!!
+            assertEquals(id, completed.arcId)
+            assertEquals(index + 2, completed.sessionCountInArc)
+        }
+    }
+
+    @Test fun continueArcShowsEachFlowRewardUntilFinalArcReward() {
+        startKeptFlow()
+        finishWithRewards("Continue Arc")
+        val id = runBlocking { prefs.loadActive() }!!.arcId
+        generatedArcId = id
+        runNextFlow("Second session", id)
+        finishWithRewards("Continue Arc")
+        runNextFlow("Last session", id)
+        finishWithRewards("Complete Arc")
+        assertEquals(3, runBlocking { prefs.loadRecentlyEnded() }!!.sessionCountInArc)
+
+        openFlowFromHome()
+        runNextFlow("Resumed continuation", id)
+        finishWithRewards("Continue Arc")
+        runNextFlow("Resumed final session", id)
+        finishWithRewards("Complete Arc")
+        assertEquals(5, runBlocking { prefs.loadRecentlyEnded() }!!.sessionCountInArc)
     }
 
     @Test fun acceptedSwitchSavesOldFlowAndPreparesTheHabitAfterRewards() {

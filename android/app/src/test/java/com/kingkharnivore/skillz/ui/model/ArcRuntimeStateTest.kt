@@ -16,18 +16,8 @@ class ArcRuntimeStateTest {
     )
 
     @Test
-    fun resetMultiplierForSoftFlow_preservesAllContinuityState() {
-        val reset = activeArc.resetMultiplierForSoftFlow()
-
-        assertEquals(activeArc.copy(multiplier = 1.0), reset)
-        assertEquals(42L, reset.arcId)
-        assertEquals(6, reset.sessionCountInArc)
-    }
-
-    @Test
-    fun completedSoftFlow_advancesSequenceAndKeepsResetMultiplier() {
-        val completed = activeArc.resetMultiplierForSoftFlow()
-            .afterCompletedSoftFlow(sessionEndTimeMs = 2_000L)
+    fun completedSoftFlow_advancesSequenceAndResetsMultiplier() {
+        val completed = activeArc.afterCompletedSoftFlow(sessionEndTimeMs = 2_000L)
 
         assertEquals(42L, completed.arcId)
         assertEquals(7, completed.sessionCountInArc)

@@ -14,25 +14,23 @@ class ArcContinuationLifecycleTest {
     @Test
     fun `first saved Flow automatically seeds second Flow through five minute boundary`() = runBlocking {
         for (firstIsSoft in listOf(false, true)) {
-            for (nextIsSoft in listOf(false, true)) {
-                for (gap in listOf(0L, 4 * 60_000L, 5 * 60_000L)) {
-                    val first = ArcRuntimeState.afterFirstFlow(123L, end - 600_000L, end, firstIsSoft)
-                    val store = FakeStore()
-                    ArcContinuationLifecycle(store).completeArc(first, end)
-                    assertNull(store.active)
+            for (gap in listOf(0L, 4 * 60_000L, 5 * 60_000L)) {
+                val first = ArcRuntimeState.afterFirstFlow(123L, end - 600_000L, end, firstIsSoft)
+                val store = FakeStore()
+                ArcContinuationLifecycle(store).completeArc(first, end)
+                assertNull(store.active)
 
-                    // Recreate the lifecycle just as a new screen/process would.
-                    val next = ArcContinuationLifecycle(store)
-                        .resolveForFlowStart(end + gap, nextIsSoft)!!
-                    assertEquals(123L, next.arcId)
-                    assertEquals(2, next.sessionCountInArc + 1)
-                    assertEquals(first.startedAtMs, next.startedAtMs)
-                    assertEquals(
-                        if (firstIsSoft || nextIsSoft) ArcRuntimeState.BASE_MULTIPLIER else ArcRules.START_MULTIPLIER,
-                        next.multiplier, 0.0
-                    )
-                    assertNull(store.recent)
-                }
+                // Recreate the lifecycle just as a new screen/process would.
+                val next = ArcContinuationLifecycle(store)
+                    .resolveForFlowStart(end + gap)!!
+                assertEquals(123L, next.arcId)
+                assertEquals(2, next.sessionCountInArc + 1)
+                assertEquals(first.startedAtMs, next.startedAtMs)
+                assertEquals(
+                    if (firstIsSoft) ArcRuntimeState.BASE_MULTIPLIER else ArcRules.START_MULTIPLIER,
+                    next.multiplier, 0.0
+                )
+                assertNull(store.recent)
             }
         }
     }
@@ -42,7 +40,7 @@ class ArcContinuationLifecycleTest {
         val store = FakeStore()
         val lifecycle = ArcContinuationLifecycle(store)
         lifecycle.completeArc(ArcRuntimeState.afterFirstFlow(123L, end - 600_000L, end, false), end)
-        assertNull(lifecycle.resolveForFlowStart(end + 5 * 60_000L + 1, false))
+        assertNull(lifecycle.resolveForFlowStart(end + 5 * 60_000L + 1))
         assertNull(store.recent)
         assertNull(store.active)
     }
@@ -55,7 +53,7 @@ class ArcContinuationLifecycleTest {
                 for (overDeadline in listOf(0L, 1L)) {
                     val store = if (recent) FakeStore(recent = finalArc()) else FakeStore(active = finalArc())
                     val lifecycle = ArcContinuationLifecycle(store) { end - age }
-                    val next = lifecycle.resolveForFlowStart(end + budget + overDeadline, false)
+                    val next = lifecycle.resolveForFlowStart(end + budget + overDeadline)
                     if (overDeadline == 0L) {
                         assertEquals(end - age, next!!.startedAtMs)
                         assertEquals(123L, next.arcId)
@@ -73,10 +71,10 @@ class ArcContinuationLifecycleTest {
     fun `planned Arc clock starts with first Flow and is preserved on subsequent starts`() = runBlocking {
         val store = FakeStore(active = finalArc().copy(sessionCountInArc = 0))
         val lifecycle = ArcContinuationLifecycle(store)
-        val first = lifecycle.resolveForFlowStart(end, isSoftFlow = false)!!
+        val first = lifecycle.resolveForFlowStart(end)!!
         assertEquals(end, first.startedAtMs)
         store.active = first.copy(sessionCountInArc = 1, lastSessionEndTimeMs = end + 60_000L)
-        assertEquals(end, lifecycle.resolveForFlowStart(end + 120_000L, isSoftFlow = true)!!.startedAtMs)
+        assertEquals(end, lifecycle.resolveForFlowStart(end + 120_000L)!!.startedAtMs)
     }
 
     @Test
@@ -87,26 +85,24 @@ class ArcContinuationLifecycleTest {
                 assertEquals(123L, id)
                 end - 1_000_000L
             }
-            assertEquals(end - 1_000_000L, lifecycle.resolveForFlowStart(end, isSoftFlow = false)!!.startedAtMs)
+            assertEquals(end - 1_000_000L, lifecycle.resolveForFlowStart(end)!!.startedAtMs)
         }
     }
 
     @Test
-    fun `each new regular or Soft Flow resets pause accounting for active and recent Arcs`() = runBlocking {
-        for (isSoft in listOf(false, true)) {
-            for (isRecent in listOf(false, true)) {
-                val previous = finalArc().copy(pauseUsedMs = 240_000L, pauseStartedAtMs = end - 60_000L)
-                val store = if (isRecent) FakeStore(recent = previous) else FakeStore(active = previous)
+    fun `each new Flow resets pause accounting for active and recent Arcs`() = runBlocking {
+        for (isRecent in listOf(false, true)) {
+            val previous = finalArc().copy(pauseUsedMs = 240_000L, pauseStartedAtMs = end - 60_000L)
+            val store = if (isRecent) FakeStore(recent = previous) else FakeStore(active = previous)
 
-                val started = ArcContinuationLifecycle(store)
-                    .resolveForFlowStart(end + 60_000L, isSoftFlow = isSoft)!!
+            val started = ArcContinuationLifecycle(store)
+                .resolveForFlowStart(end + 60_000L)!!
 
-                assertEquals(0L, started.pauseUsedMs)
-                assertNull(started.pauseStartedAtMs)
-                assertEquals(previous.arcId, started.arcId)
-                assertEquals(previous.sessionCountInArc, started.sessionCountInArc)
-                assertEquals(started, store.active)
-            }
+            assertEquals(0L, started.pauseUsedMs)
+            assertNull(started.pauseStartedAtMs)
+            assertEquals(previous.arcId, started.arcId)
+            assertEquals(previous.sessionCountInArc, started.sessionCountInArc)
+            assertEquals(started, store.active)
         }
     }
 
@@ -118,7 +114,7 @@ class ArcContinuationLifecycleTest {
                 val lifecycle = ArcContinuationLifecycle(store)
 
                 lifecycle.completeArc(store.active!!, end)
-                val resumed = lifecycle.resolveForFlowStart(end + gap, isSoftFlow = false)
+                val resumed = lifecycle.resolveForFlowStart(end + gap)
 
                 assertEquals(123L, resumed?.arcId)
                 assertEquals(5, resumed?.sessionCountInArc)
@@ -136,7 +132,7 @@ class ArcContinuationLifecycleTest {
             val lifecycle = ArcContinuationLifecycle(store)
             lifecycle.completeArc(store.active!!, end)
 
-            assertNull(lifecycle.resolveForFlowStart(end + gap, isSoftFlow = false))
+            assertNull(lifecycle.resolveForFlowStart(end + gap))
             assertNull(store.active)
             assertNull(store.recent)
         }
@@ -155,22 +151,18 @@ class ArcContinuationLifecycleTest {
         assertFalse(store.operations.contains("saveActive"))
 
         // Opening at +4m cannot make a later +6m Start eligible.
-        assertNull(lifecycle.resolveForFlowStart(end + 6 * 60_000L, isSoftFlow = false))
+        assertNull(lifecycle.resolveForFlowStart(end + 6 * 60_000L))
     }
 
     @Test
-    fun `Soft preparation leaves candidate multiplier unchanged and Start resets only multiplier`() = runBlocking {
-        val completed = finalArc()
-        val store = FakeStore(active = completed)
+    fun `restarting after Reset cannot extend the previous Flow deadline`() = runBlocking {
+        val store = FakeStore(active = finalArc())
         val lifecycle = ArcContinuationLifecycle(store)
-        lifecycle.completeArc(completed, end)
-
-        assertEquals(1.6, store.recent!!.multiplier, 0.0)
-        val started = lifecycle.resolveForFlowStart(end + 2 * 60_000L, isSoftFlow = true)!!
-
-        assertEquals(completed.arcId, started.arcId)
-        assertEquals(completed.sessionCountInArc, started.sessionCountInArc)
-        assertEquals(ArcRuntimeState.BASE_MULTIPLIER, started.multiplier, 0.0)
+        val deadline = end + ArcRules.GRACE_WINDOW_MS
+        val started = lifecycle.resolveForFlowStart(deadline - 30_000L)!!
+        assertEquals(end, started.lastSessionEndTimeMs)
+        assertNull(lifecycle.resolveForFlowStart(deadline + 1L))
+        assertNull(store.active)
     }
 
     @Test
@@ -178,12 +170,12 @@ class ArcContinuationLifecycleTest {
         val store = FakeStore(active = finalArc())
         val lifecycle = ArcContinuationLifecycle(store)
         lifecycle.completeArc(store.active!!, end)
-        val softStarted = lifecycle.resolveForFlowStart(end + 60_000L, isSoftFlow = true)!!
+        val softStarted = lifecycle.resolveForFlowStart(end + 60_000L)!!
         val softCompleted = softStarted.afterCompletedSoftFlow(end + 2 * 60_000L)
         store.active = softCompleted
 
         lifecycle.completeArc(softCompleted, end + 2 * 60_000L)
-        val regular = lifecycle.resolveForFlowStart(end + 3 * 60_000L, isSoftFlow = false)!!
+        val regular = lifecycle.resolveForFlowStart(end + 3 * 60_000L)!!
 
         assertEquals(123L, regular.arcId)
         assertEquals(6, regular.sessionCountInArc)
@@ -206,8 +198,8 @@ class ArcContinuationLifecycleTest {
         val lifecycle = ArcContinuationLifecycle(store)
         lifecycle.completeArc(store.active!!, end)
 
-        val first = lifecycle.resolveForFlowStart(end + 1L, isSoftFlow = false)
-        val second = lifecycle.resolveForFlowStart(end + 1L, isSoftFlow = false)
+        val first = lifecycle.resolveForFlowStart(end + 1L)
+        val second = lifecycle.resolveForFlowStart(end + 1L)
 
         assertEquals(first, second)
         assertEquals(123L, store.active?.arcId)

@@ -688,7 +688,7 @@
     <string name="flow_screen_complete_arc">Complete Arc</string>
     <string name="flow_screen_complete_flow">Complete Flow</string>
     <string name="flow_screen_soft_confirm_title">Enter soft?</string>
-    <string name="flow_screen_soft_confirm_body">Your Arc multiplier will be reset when you enter Soft Mode.</string>
+    <string name="flow_screen_soft_confirm_body">Saving a Soft Flow resets your Arc multiplier to 1.0×. Reset the timer before saving to keep your multiplier.</string>
     <string name="flow_screen_enter_soft">Enter soft</string>
     <string name="flow_screen_stay_in_flow">Keep multiplier</string>
     <string name="flow_screen_current_flow_value">Current Flow: %1$s</string>

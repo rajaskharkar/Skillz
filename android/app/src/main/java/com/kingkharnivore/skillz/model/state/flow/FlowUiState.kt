@@ -1,8 +1,8 @@
 package com.kingkharnivore.skillz.model.state.flow
 
-import com.kingkharnivore.skillz.model.FlowMode
-
 import com.kingkharnivore.skillz.BuildConfig
+import com.kingkharnivore.skillz.model.FlowMode
+import com.kingkharnivore.skillz.ui.model.ArcRuntimeState
 
 data class FlowUiState(
     val title: String = "",
@@ -37,5 +37,11 @@ data class FlowUiState(
     val originPlanKind: String? = null
 ) {
     val isSoftMode: Boolean get() = mode == FlowMode.SOFT
+    val displayedArcMultiplier: Double?
+        get() = arcMultiplier?.let { if (isSoftMode) ArcRuntimeState.BASE_MULTIPLIER else it }
     val isModeLocked: Boolean get() = isInFlowMode || stopwatch.isRunning || stopwatch.elapsedMs > 0L
+
+    internal fun withMode(selected: FlowMode): FlowUiState =
+        if (selected == FlowMode.SOFT) copy(mode = selected, isSurgeOn = false, surgePlannedMs = null)
+        else copy(mode = selected)
 }

@@ -1,5 +1,6 @@
 package com.kingkharnivore.skillz.ui.screen.flow
 
+import com.kingkharnivore.skillz.viewmodel.FlowExit
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -32,17 +33,22 @@ class FlowCompletionControlsTest {
         )
     }
 
-    @Test fun terminalWithoutRewardSelectsRecoveredExit() {
-        assertEquals(true, shouldRecoverTerminalExit(exitAfterReward = true, hasReward = false))
+    @Test fun completingArcWaitsForRewardEvenWhenExitArrivesBeforeDatabaseResult() {
+        assertEquals(false, shouldRecoverTerminalExit(FlowExit.AfterReward, hasReward = false))
+        assertEquals(false, shouldRecoverTerminalExit(FlowExit.AfterReward, hasReward = true))
+    }
+
+    @Test fun restoredTerminalWithoutRewardSelectsRecoveredExit() {
+        assertEquals(true, shouldRecoverTerminalExit(exit = FlowExit.Restored, hasReward = false))
     }
 
     @Test fun terminalWithLiveRewardDoesNotAutoExit() {
-        assertEquals(false, shouldRecoverTerminalExit(exitAfterReward = true, hasReward = true))
+        assertEquals(false, shouldRecoverTerminalExit(exit = FlowExit.Restored, hasReward = true))
     }
 
     @Test fun acceptedReminderKeepsRecoveredTerminalFlowOpenForHandoff() {
         assertEquals(false, shouldRecoverTerminalExit(
-            exitAfterReward = true, hasReward = false, reminderAccepted = true))
+            exit = FlowExit.Restored, hasReward = false, reminderAccepted = true))
     }
 
     @Test fun terminalShellEntryConsumesExit() {
